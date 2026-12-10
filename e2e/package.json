@@ -1,0 +1,14 @@
+{
+  "name": "financeapp-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser end-to-end and accessibility checks for FinanceApp",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "dependencies": {
+    "axe-core": "^4.10.0",
+    "playwright-core": "^1.50.0"
+  }
+}

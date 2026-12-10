@@ -26,7 +26,8 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     const url = error.config?.url || '';
-    const isCredentialCheck = url.startsWith('/auth/login') || url.startsWith('/auth/register') || url === '/auth/me';
+    // 401 from the public /auth/* endpoints means "wrong credentials/link", not "session expired".
+    const isCredentialCheck = url.startsWith('/auth/');
     if (error.response?.status === 401 && !isCredentialCheck) {
       onUnauthorized();
     }

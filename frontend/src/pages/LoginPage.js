@@ -48,6 +48,7 @@ export default function LoginPage() {
           <label className="field__label" htmlFor="password">Senha</label>
           <PasswordInput id="password" autoComplete="current-password" required
             value={password} onChange={(e) => setPassword(e.target.value)} />
+          <Link to="/forgot-password" className="field__hint">Esqueci minha senha</Link>
         </div>
         <button type="submit" className="btn btn--primary btn--block" disabled={loading}>
           {loading && <Spinner label="Entrando…" />}Entrar

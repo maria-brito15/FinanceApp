@@ -8,10 +8,16 @@ export const authApi = {
   register: (username, email, password) =>
     api.post('/auth/register', { username, email, password }).then((r) => r.data),
   logout: () => api.post('/auth/logout'),
+  forgotPassword: (email) => api.post('/auth/forgot-password', { email }),
+  resetPassword: (token, newPassword) => api.post('/auth/reset-password', { token, newPassword }),
+  verifyEmail: (token) => api.post('/auth/verify-email', { token }),
 };
 
 export const userApi = {
   update: (payload) => api.post('/api/user/edit', payload).then((r) => r.data),
+  changePassword: (currentPassword, newPassword) =>
+    api.post('/api/user/password', { currentPassword, newPassword }),
+  resendVerification: () => api.post('/api/user/resend-verification'),
 };
 
 export const transactionApi = {

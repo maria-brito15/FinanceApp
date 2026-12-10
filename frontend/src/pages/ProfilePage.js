@@ -4,6 +4,7 @@ import Icon from '../components/Icon';
 import Spinner from '../components/Spinner';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import PasswordInput from '../components/PasswordInput';
 import { userApi } from '../services/finance';
 import { parseError } from '../services/api';
 import { initials } from '../utils/format';
@@ -23,6 +24,27 @@ export default function ProfilePage() {
   const set = (name) => (e) => {
     setForm((f) => ({ ...f, [name]: e.target.value }));
     setErrors((prev) => ({ ...prev, [name]: undefined }));
+  };
+
+  const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
+  const [pwError, setPwError] = useState('');
+  const [pwSaving, setPwSaving] = useState(false);
+
+  const submitPassword = async (e) => {
+    e.preventDefault();
+    setPwError('');
+    if (pw.next.length < 8) return setPwError('A nova senha deve ter pelo menos 8 caracteres.');
+    if (pw.next !== pw.confirm) return setPwError('As senhas não coincidem.');
+    setPwSaving(true);
+    try {
+      await userApi.changePassword(pw.current, pw.next);
+      setPw({ current: '', next: '', confirm: '' });
+      toast.success('Senha alterada. Outras sessões foram encerradas.');
+    } catch (err) {
+      setPwError(parseError(err).message);
+    } finally {
+      setPwSaving(false);
+    }
   };
 
   const dirty = form.username !== user.username || form.email !== user.email;
@@ -82,6 +104,34 @@ export default function ProfilePage() {
           <div>
             <button type="submit" className="btn btn--primary" disabled={saving || !dirty}>
               {saving && <Spinner label="Salvando…" />}Salvar alterações
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div className="card" style={{ maxWidth: 560 }}>
+        <div className="card__header"><h2 className="card__title">Alterar senha</h2></div>
+        <form className="card__body form-grid" onSubmit={submitPassword} noValidate>
+          {pwError && <div className="alert alert--error" role="alert"><Icon name="alert" />{pwError}</div>}
+          <div className="field">
+            <label className="field__label" htmlFor="pw-current">Senha atual</label>
+            <PasswordInput id="pw-current" autoComplete="current-password" value={pw.current}
+              onChange={(e) => setPw({ ...pw, current: e.target.value })} />
+          </div>
+          <div className="field">
+            <label className="field__label" htmlFor="pw-new">Nova senha</label>
+            <PasswordInput id="pw-new" autoComplete="new-password" value={pw.next}
+              onChange={(e) => setPw({ ...pw, next: e.target.value })} />
+            <span className="field__hint">Mínimo de 8 caracteres.</span>
+          </div>
+          <div className="field">
+            <label className="field__label" htmlFor="pw-confirm">Confirmar nova senha</label>
+            <PasswordInput id="pw-confirm" autoComplete="new-password" value={pw.confirm}
+              onChange={(e) => setPw({ ...pw, confirm: e.target.value })} />
+          </div>
+          <div>
+            <button type="submit" className="btn btn--primary" disabled={pwSaving || !pw.current || !pw.next}>
+              {pwSaving && <Spinner label="Salvando…" />}Alterar senha
             </button>
           </div>
         </form>

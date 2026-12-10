@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { userApi } from '../services/finance';
+import { parseError } from '../services/api';
 import Brand from './Brand';
 import Icon from './Icon';
 import { initials } from '../utils/format';
@@ -16,7 +19,9 @@ export default function AppShell() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const toast = useToast();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [resending, setResending] = useState(false);
 
   useEffect(() => { setMenuOpen(false); }, [location.pathname]);
 
@@ -30,6 +35,18 @@ export default function AppShell() {
   const handleLogout = async () => {
     await logout();
     navigate('/login', { replace: true });
+  };
+
+  const resend = async () => {
+    setResending(true);
+    try {
+      await userApi.resendVerification();
+      toast.success('E-mail de confirmação reenviado.');
+    } catch (err) {
+      toast.error(parseError(err).message);
+    } finally {
+      setResending(false);
+    }
   };
 
   return (
@@ -69,6 +86,14 @@ export default function AppShell() {
           </button>
           <Brand />
         </header>
+        {user && !user.emailVerified && (
+          <div className="banner" role="status">
+            <span>Confirme seu e-mail: enviamos um link para {user.email}.</span>
+            <button type="button" className="btn btn--secondary btn--sm" onClick={resend} disabled={resending}>
+              Reenviar e-mail
+            </button>
+          </div>
+        )}
         <main id="main" className="content" tabIndex={-1}>
           <Outlet />
         </main>
