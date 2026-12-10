@@ -1,44 +1,36 @@
 package com.financeapp.financeapp.dto;
 
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-public class TransactionRequest {
-    private Long userId;
-    
-    private Long categoryId;
-    
-    private String title;
-    
-    private BigDecimal amount;
-    
-    private LocalDateTime dateTime;
-    
-    // Default constructor
-    public TransactionRequest() {}
-    
-    // Constructor with all fields
-    public TransactionRequest(Long userId, Long categoryId, String title, BigDecimal amount, LocalDateTime dateTime) {
-        this.userId = userId;
-        this.categoryId = categoryId;
-        this.title = title;
-        this.amount = amount;
-        this.dateTime = dateTime;
-    }
-    
-    // Getters and Setters
-    public Long getUserId() { return userId; }
-    public void setUserId(Long userId) { this.userId = userId; }
-    
-    public Long getCategoryId() { return categoryId; }
-    public void setCategoryId(Long categoryId) { this.categoryId = categoryId; }
-    
-    public String getTitle() { return title; }
-    public void setTitle(String title) { this.title = title; }
-    
-    public BigDecimal getAmount() { return amount; }
-    public void setAmount(BigDecimal amount) { this.amount = amount; }
-    
-    public LocalDateTime getDateTime() { return dateTime; }
-    public void setDateTime(LocalDateTime dateTime) { this.dateTime = dateTime; }
+/**
+ * Payload for creating or replacing a transaction. The owner is always the authenticated user
+ * and cannot be supplied by the client.
+ *
+ * @param categoryId an existing category; it decides whether the transaction is income or expense
+ * @param title short description, at most 100 characters
+ * @param amount positive amount with at most 13 integer and 2 fraction digits
+ * @param dateTime when the movement happened; defaults to "now" on creation and to the current
+ *                 value on update when omitted
+ */
+public record TransactionRequest(
+        @NotNull(message = "Selecione uma categoria.")
+        Long categoryId,
+
+        @NotBlank(message = "Informe uma descrição.")
+        @Size(max = 100, message = "A descrição deve ter no máximo 100 caracteres.")
+        String title,
+
+        @NotNull(message = "Informe o valor.")
+        @DecimalMin(value = "0.01", message = "O valor deve ser maior que zero.")
+        @Digits(integer = 13, fraction = 2, message = "O valor aceita no máximo 2 casas decimais.")
+        BigDecimal amount,
+
+        LocalDateTime dateTime) {
 }

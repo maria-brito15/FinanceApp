@@ -1,14 +1,19 @@
 package com.financeapp.financeapp.repository;
-import java.util.Optional;
-
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.stereotype.Repository;
 
 import com.financeapp.financeapp.models.User;
+import org.springframework.data.jpa.repository.JpaRepository;
 
-@Repository
+import java.util.Optional;
+
 public interface UserRepository extends JpaRepository<User, Long> {
-  boolean existsByEmail(String email);
-  boolean existsByUsername(String username);
-  Optional<User> findByEmail(String email);
+
+    boolean existsByEmailIgnoreCase(String email);
+
+    boolean existsByUsername(String username);
+
+    boolean existsByEmailIgnoreCaseAndIdNot(String email, Long id);
+
+    boolean existsByUsernameAndIdNot(String username, Long id);
+
+    Optional<User> findByEmailIgnoreCase(String email);
 }

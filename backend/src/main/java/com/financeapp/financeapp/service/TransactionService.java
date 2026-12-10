@@ -1,157 +1,113 @@
 package com.financeapp.financeapp.service;
 
-import com.financeapp.financeapp.models.Transaction;
 import com.financeapp.financeapp.dto.TransactionRequest;
 import com.financeapp.financeapp.dto.TransactionResponse;
-import com.financeapp.financeapp.repository.TransactionRepository;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
-import com.financeapp.financeapp.models.User;
+import com.financeapp.financeapp.exception.InvalidRequestException;
+import com.financeapp.financeapp.exception.ResourceNotFoundException;
 import com.financeapp.financeapp.models.Category;
-import com.financeapp.financeapp.repository.UserRepository;
+import com.financeapp.financeapp.models.Transaction;
 import com.financeapp.financeapp.repository.CategoryRepository;
+import com.financeapp.financeapp.repository.TransactionRepository;
+import com.financeapp.financeapp.repository.UserRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
-import java.util.Optional;
 import java.util.List;
-import java.util.stream.Collectors;
 
+/**
+ * CRUD operations on a user's transactions.
+ *
+ * <p>Every method takes the owner's id explicitly and scopes all access to it: a transaction that
+ * belongs to somebody else is reported as not found, never as forbidden, so identifiers cannot be
+ * probed.
+ */
 @Service
 public class TransactionService {
 
-    @Autowired
-    private TransactionRepository transactionRepository;
+    private final TransactionRepository transactionRepository;
+    private final UserRepository userRepository;
+    private final CategoryRepository categoryRepository;
+    private final Clock clock;
 
-    @Autowired
-    private UserRepository userRepository; 
+    public TransactionService(TransactionRepository transactionRepository, UserRepository userRepository,
+                              CategoryRepository categoryRepository, Clock clock) {
+        this.transactionRepository = transactionRepository;
+        this.userRepository = userRepository;
+        this.categoryRepository = categoryRepository;
+        this.clock = clock;
+    }
 
-    @Autowired
-    private CategoryRepository categoryRepository;
+    /**
+     * @param userId owner
+     * @return the owner's transactions, newest first
+     */
+    @Transactional(readOnly = true)
+    public List<TransactionResponse> list(Long userId) {
+        return transactionRepository.findByUserIdOrderByDateTimeDescIdDesc(userId).stream()
+                .map(TransactionResponse::from)
+                .toList();
+    }
 
-    public List<TransactionResponse> getTransactionsByUserId(Long userId) {
-        try {
-            List<Transaction> transactions = transactionRepository.findByUserId(userId);
+    /**
+     * Records a new transaction for the owner.
+     *
+     * @param userId owner, taken from the authenticated session
+     * @param request validated payload; a missing {@code dateTime} defaults to the current moment
+     * @return the stored transaction
+     * @throws InvalidRequestException if the category does not exist
+     */
+    @Transactional
+    public TransactionResponse create(Long userId, TransactionRequest request) {
+        Category category = requireCategory(request.categoryId());
+        LocalDateTime when = request.dateTime() != null ? request.dateTime() : LocalDateTime.now(clock);
+        Transaction saved = transactionRepository.save(new Transaction(
+                userRepository.getReferenceById(userId), category, request.title().trim(), request.amount(), when));
+        return TransactionResponse.from(saved);
+    }
 
-            return transactions.stream()
-                .map(tx -> {
-                    try {
-                        return new TransactionResponse(
-                            tx.getId(),
-                            tx.getTitle(),
-                            tx.getAmount(),
-                            tx.getDateTime(),
-                            tx.getCategory() != null ? tx.getCategory().getId() : null
-                        );
-                    } catch (Exception e) {
-                        System.err.println("Error Mapping Transaction ID " + tx.getId() + ": " + e.getMessage());
-                        e.printStackTrace();
-                        
-                        return new TransactionResponse(
-                            tx.getId(),
-                            tx.getTitle() != null ? tx.getTitle() : "Unknown",
-                            tx.getAmount() != null ? tx.getAmount() : java.math.BigDecimal.ZERO,
-                            tx.getDateTime() != null ? tx.getDateTime() : LocalDateTime.now(),
-                            null
-                        );
-                    }
-                })
-                .collect(Collectors.toList());
-        } catch (Exception e) {
-            System.err.println("Error in getTransactionsByUserId: " + e.getMessage());
-            e.printStackTrace();
-            throw new RuntimeException("Failed to Fetch Transactions", e);
+    /**
+     * Replaces the editable fields of an existing transaction.
+     *
+     * @param userId owner, taken from the authenticated session
+     * @param id transaction to change
+     * @param request validated payload; a missing {@code dateTime} keeps the current value
+     * @return the stored transaction
+     * @throws ResourceNotFoundException if the transaction does not exist or belongs to someone else
+     * @throws InvalidRequestException if the category does not exist
+     */
+    @Transactional
+    public TransactionResponse update(Long userId, Long id, TransactionRequest request) {
+        Transaction transaction = requireOwned(userId, id);
+        transaction.setCategory(requireCategory(request.categoryId()));
+        transaction.setTitle(request.title().trim());
+        transaction.setAmount(request.amount());
+        if (request.dateTime() != null) {
+            transaction.setDateTime(request.dateTime());
+        }
+        return TransactionResponse.from(transaction);
+    }
+
+    /**
+     * @param userId owner, taken from the authenticated session
+     * @param id transaction to remove
+     * @throws ResourceNotFoundException if the transaction does not exist or belongs to someone else
+     */
+    @Transactional
+    public void delete(Long userId, Long id) {
+        if (transactionRepository.deleteByIdAndUserId(id, userId) == 0) {
+            throw new ResourceNotFoundException("Transação não encontrada.");
         }
     }
 
-    public boolean deleteTransaction(Long id) {
-        try {
-            if (!transactionRepository.existsById(id)) {
-                return false;
-            }
-            transactionRepository.deleteById(id);
-            return true;
-        } catch (Exception e) {
-            System.err.println("Error Deleting Transaction: " + e.getMessage());
-            e.printStackTrace();
-            throw new RuntimeException("Failed to Delete Transaction", e);
-        }
+    private Transaction requireOwned(Long userId, Long id) {
+        return transactionRepository.findByIdAndUserId(id, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Transação não encontrada."));
     }
 
-    public Optional<TransactionResponse> createTransaction(TransactionRequest request) {
-        try {
-            Optional<User> userOpt = userRepository.findById(request.getUserId());
-            Optional<Category> categoryOpt = categoryRepository.findById(request.getCategoryId());
-
-            if (userOpt.isEmpty() || categoryOpt.isEmpty()) {
-                return Optional.empty();
-            }
-
-            LocalDateTime transactionDateTime = request.getDateTime() != null ? 
-                request.getDateTime() : LocalDateTime.now();
-
-            Transaction transaction = new Transaction(
-                userOpt.get(),
-                categoryOpt.get(),
-                request.getTitle(),
-                request.getAmount(),
-                transactionDateTime
-            );
-
-            Transaction savedTransaction = transactionRepository.save(transaction);
-
-            TransactionResponse response = new TransactionResponse(
-                savedTransaction.getId(),
-                savedTransaction.getTitle(),
-                savedTransaction.getAmount(),
-                savedTransaction.getDateTime(),
-                savedTransaction.getCategory().getId()
-            );
-
-            return Optional.of(response);
-        } catch (Exception e) {
-            System.err.println("Error Creating Transaction: " + e.getMessage());
-            e.printStackTrace();
-            throw new RuntimeException("Failed to Create Transaction", e);
-        }
-    }
-    
-    public Optional<TransactionResponse> updateTransaction(Long id, TransactionRequest request) {
-        try {
-            Optional<Transaction> transactionOpt = transactionRepository.findById(id);
-            
-            if (transactionOpt.isEmpty()) {
-                return Optional.empty();
-            }
-            
-            Optional<User> userOpt = userRepository.findById(request.getUserId());
-            Optional<Category> categoryOpt = categoryRepository.findById(request.getCategoryId());
-
-            if (userOpt.isEmpty() || categoryOpt.isEmpty()) {
-                return Optional.empty();
-            }
-            
-            Transaction transaction = transactionOpt.get();
-            transaction.setTitle(request.getTitle());
-            transaction.setAmount(request.getAmount());
-            transaction.setDateTime(request.getDateTime() != null ? request.getDateTime() : transaction.getDateTime());
-            transaction.setUser(userOpt.get());
-            transaction.setCategory(categoryOpt.get());
-            
-            Transaction updatedTransaction = transactionRepository.save(transaction);
-            
-            TransactionResponse response = new TransactionResponse(
-                updatedTransaction.getId(),
-                updatedTransaction.getTitle(),
-                updatedTransaction.getAmount(),
-                updatedTransaction.getDateTime(),
-                updatedTransaction.getCategory().getId()
-            );
-            
-            return Optional.of(response);
-        } catch (Exception e) {
-            System.err.println("Error Updating Transaction: " + e.getMessage());
-            e.printStackTrace();
-            throw new RuntimeException("Failed to Update Transaction", e);
-        }
+    private Category requireCategory(Long categoryId) {
+        return categoryRepository.findById(categoryId)
+                .orElseThrow(() -> new InvalidRequestException("Categoria não encontrada."));
     }
 }

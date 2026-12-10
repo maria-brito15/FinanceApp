@@ -1,90 +1,61 @@
 package com.financeapp.financeapp.controller;
 
-import com.financeapp.financeapp.dto.RegisterRequest;
 import com.financeapp.financeapp.dto.LoginRequest;
-import com.financeapp.financeapp.service.UserService;
+import com.financeapp.financeapp.dto.RegisterRequest;
+import com.financeapp.financeapp.dto.UserResponse;
 import com.financeapp.financeapp.models.User;
-
-import jakarta.servlet.http.Cookie;
+import com.financeapp.financeapp.security.AuthenticatedUser;
+import com.financeapp.financeapp.security.SessionAuthenticator;
+import com.financeapp.financeapp.service.UserService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-
-import java.util.Map;
-
+/**
+ * Registration, login and "who am I" endpoints.
+ *
+ * <p>Logout ({@code POST /auth/logout}) is handled by Spring Security; see
+ * {@link com.financeapp.financeapp.config.SecurityConfig}.
+ */
 @RestController
 @RequestMapping("/auth")
 public class AuthController {
 
-    @Autowired
-    private UserService userService;
+    private final UserService userService;
+    private final SessionAuthenticator sessionAuthenticator;
 
-    public record UserResponse(Long id, String username, String email) {}
+    public AuthController(UserService userService, SessionAuthenticator sessionAuthenticator) {
+        this.userService = userService;
+        this.sessionAuthenticator = sessionAuthenticator;
+    }
 
+    /** Creates an account. Does not log the user in. */
     @PostMapping("/register")
-    public ResponseEntity<?> register(@RequestBody RegisterRequest request) {
-        try {
-            if (request.getUsername() == null || request.getUsername().trim().isEmpty() ||
-                request.getEmail() == null || request.getEmail().trim().isEmpty() ||
-                request.getPassword() == null || request.getPassword().trim().isEmpty()) {
-                return ResponseEntity.badRequest().body(Map.of("error", "Todos os Campos são Obrigatórios"));
-            }
-
-            User user = userService.registerUser(request);
-            UserResponse response = new UserResponse(user.getId(), user.getUsername(), user.getEmail());
-            return ResponseEntity.ok(response);
-        } catch (Exception e) {
-            e.printStackTrace();
-            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
-        }
+    @ResponseStatus(HttpStatus.CREATED)
+    public UserResponse register(@Valid @RequestBody RegisterRequest request) {
+        return UserResponse.from(userService.register(request));
     }
 
+    /** Verifies credentials and starts a session (the {@code JSESSIONID} cookie is set on the response). */
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody LoginRequest request, HttpServletResponse response) {
-        try {
-            if (request.getEmail() == null || request.getEmail().trim().isEmpty() ||
-                request.getPassword() == null || request.getPassword().trim().isEmpty()) {
-                return ResponseEntity.badRequest().body(Map.of("error", "Todos os Campos são Obrigatórios"));
-            }
-
-            User user = userService.loginUser(request);
-            UserResponse userResponse = new UserResponse(user.getId(), user.getUsername(), user.getEmail());
-
-            Cookie cookie = new Cookie("userId", String.valueOf(user.getId()));
-            cookie.setPath("/");
-            cookie.setHttpOnly(true);
-            cookie.setMaxAge(7 * 24 * 60 * 60);
-            response.addCookie(cookie);
-
-            return ResponseEntity.ok(userResponse);
-        } catch (Exception e) {
-            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
-        }
+    public UserResponse login(@Valid @RequestBody LoginRequest request,
+                              HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
+        User user = userService.authenticate(request.email(), request.password());
+        sessionAuthenticator.establish(user, httpRequest, httpResponse);
+        return UserResponse.from(user);
     }
 
+    /** Returns the account bound to the current session. */
     @GetMapping("/me")
-    public ResponseEntity<?> getLoggedUser(@CookieValue(value = "userId", defaultValue = "-1") String userIdStr) {
-        try {
-            long userId = Long.parseLong(userIdStr);
-            User user = userService.getUserById(userId);
-            UserResponse userResponse = new UserResponse(user.getId(), user.getUsername(), user.getEmail());
-            return ResponseEntity.ok(userResponse);
-        } catch (NumberFormatException e) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Cookie Inválido"));
-        } catch (Exception e) {
-            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
-        }
-    }
-
-    @PostMapping("/logout")
-    public ResponseEntity<?> logout(HttpServletResponse response) {
-        Cookie cookie = new Cookie("userId", "");
-        cookie.setPath("/");
-        cookie.setHttpOnly(true);
-        cookie.setMaxAge(0); 
-        response.addCookie(cookie);
-        return ResponseEntity.ok(Map.of("message", "Logout Realizado com Sucesso"));
+    public UserResponse me(@AuthenticationPrincipal AuthenticatedUser principal) {
+        return UserResponse.from(userService.getById(principal.id()));
     }
 }

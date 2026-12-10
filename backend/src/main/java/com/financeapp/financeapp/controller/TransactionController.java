@@ -1,93 +1,70 @@
 package com.financeapp.financeapp.controller;
 
+import com.financeapp.financeapp.dto.SummaryResponse;
 import com.financeapp.financeapp.dto.TransactionRequest;
 import com.financeapp.financeapp.dto.TransactionResponse;
+import com.financeapp.financeapp.security.AuthenticatedUser;
+import com.financeapp.financeapp.service.FinancialSummaryService;
 import com.financeapp.financeapp.service.TransactionService;
-
-import org.springframework.beans.factory.annotation.Autowired;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.Optional;
 
+/**
+ * Transaction endpoints. All operations act on the authenticated user's data only; the owner is
+ * never read from the request.
+ */
 @RestController
 @RequestMapping("/api/transactions")
 public class TransactionController {
 
-    @Autowired
-    private TransactionService transactionService;
+    private final TransactionService transactionService;
+    private final FinancialSummaryService summaryService;
 
+    public TransactionController(TransactionService transactionService, FinancialSummaryService summaryService) {
+        this.transactionService = transactionService;
+        this.summaryService = summaryService;
+    }
+
+    /** Lists the caller's transactions, newest first. */
     @GetMapping
-    public ResponseEntity<?> getUserTransactions(@CookieValue("userId") Long userId) {
-        try {
-            System.out.println("Fetching Transactions for User ID: " + userId);
-            List<TransactionResponse> transactions = transactionService.getTransactionsByUserId(userId);
-            System.out.println("Successfully Fetched " + transactions.size() + " transactions");
-            return ResponseEntity.ok(transactions);
-        } catch (Exception e) {
-            System.err.println("Error in getUserTransactions: " + e.getMessage());
-            e.printStackTrace();
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("Erro Interno do Servidor: " + e.getMessage());
-        }
+    public List<TransactionResponse> list(@AuthenticationPrincipal AuthenticatedUser principal) {
+        return transactionService.list(principal.id());
+    }
+
+    /** Dashboard figures: balance, weekly totals, monthly trend and expenses by category. */
+    @GetMapping("/summary")
+    public SummaryResponse summary(@AuthenticationPrincipal AuthenticatedUser principal) {
+        return summaryService.summarize(principal.id());
     }
 
     @PostMapping
-    public ResponseEntity<?> createTransaction(@RequestBody TransactionRequest request) {
-        try {
-            System.out.println("Creating transaction: " + request.getTitle());
-            Optional<TransactionResponse> savedTransaction = transactionService.createTransaction(request);
+    @ResponseStatus(HttpStatus.CREATED)
+    public TransactionResponse create(@AuthenticationPrincipal AuthenticatedUser principal,
+                                      @Valid @RequestBody TransactionRequest request) {
+        return transactionService.create(principal.id(), request);
+    }
 
-            if (savedTransaction.isEmpty()) {
-                return ResponseEntity.badRequest().body("Usuário ou Categoria não Encontrados.");
-            }
-
-            return ResponseEntity.status(HttpStatus.CREATED).body(savedTransaction.get());
-        } catch (Exception e) {
-            System.err.println("Error Creating Transaction: " + e.getMessage());
-            e.printStackTrace();
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("Erro Interno do Servidor: " + e.getMessage());
-        }
+    @PutMapping("/{id}")
+    public TransactionResponse update(@AuthenticationPrincipal AuthenticatedUser principal,
+                                      @PathVariable Long id, @Valid @RequestBody TransactionRequest request) {
+        return transactionService.update(principal.id(), id, request);
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> deleteTransaction(@PathVariable Long id) {
-        try {
-            System.out.println("Deleting transaction ID: " + id);
-            boolean deleted = transactionService.deleteTransaction(id);
-
-            if (!deleted) {
-                return ResponseEntity.notFound().build();
-            }
-
-            return ResponseEntity.noContent().build();
-        } catch (Exception e) {
-            System.err.println("Error Deleting Transaction: " + e.getMessage());
-            e.printStackTrace();
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("Erro Interno do Servidor: " + e.getMessage());
-        }
-    }
-    
-    @PutMapping("/{id}")
-    public ResponseEntity<?> updateTransaction(@PathVariable Long id, @RequestBody TransactionRequest request) {
-        try {
-            System.out.println("Updating Transaction ID: " + id);
-            Optional<TransactionResponse> updatedTransaction = transactionService.updateTransaction(id, request);
-            
-            if (updatedTransaction.isEmpty()) {
-                return ResponseEntity.notFound().build();
-            }
-            
-            return ResponseEntity.ok(updatedTransaction.get());
-        } catch (Exception e) {
-            System.err.println("Error Updating Transaction: " + e.getMessage());
-            e.printStackTrace();
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("Erro Interno do Servidor: " + e.getMessage());
-        }
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable Long id) {
+        transactionService.delete(principal.id(), id);
     }
 }

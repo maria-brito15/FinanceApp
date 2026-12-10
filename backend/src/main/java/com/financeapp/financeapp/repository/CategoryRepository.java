@@ -1,11 +1,12 @@
 package com.financeapp.financeapp.repository;
 
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.stereotype.Repository;
-
 import com.financeapp.financeapp.models.Category;
+import org.springframework.data.jpa.repository.JpaRepository;
 
-@Repository
+import java.util.List;
+
 public interface CategoryRepository extends JpaRepository<Category, Long> {
-  
+
+    /** @return every category in creation order, which keeps income and expense groups stable */
+    List<Category> findAllByOrderByIdAsc();
 }

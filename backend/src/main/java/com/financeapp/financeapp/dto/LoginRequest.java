@@ -1,12 +1,14 @@
 package com.financeapp.financeapp.dto;
 
-public class LoginRequest {
-    private String email;
-    private String password;
-    
-    public String getEmail() { return email; }
-    public void setEmail(String email) { this.email = email; }
+import jakarta.validation.constraints.NotBlank;
 
-    public String getPassword() { return password; }
-    public void setPassword(String password) { this.password = password; }
+/**
+ * Payload of {@code POST /auth/login}.
+ *
+ * @param email e-mail the account was registered with (case-insensitive)
+ * @param password clear-text password
+ */
+public record LoginRequest(
+        @NotBlank(message = "Informe o e-mail.") String email,
+        @NotBlank(message = "Informe a senha.") String password) {
 }
