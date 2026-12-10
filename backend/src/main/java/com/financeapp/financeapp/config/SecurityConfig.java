@@ -50,6 +50,8 @@ public class SecurityConfig {
                 .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
             .addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class)
             .cors(cors -> { })
+            // A JSON API has nothing to "return to after login": avoid creating anonymous sessions.
+            .requestCache(cache -> cache.disable())
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login").permitAll()
                 .requestMatchers("/swagger", "/swagger-ui/**", "/v3/api-docs/**", "/error").permitAll()
