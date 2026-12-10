@@ -16,12 +16,12 @@ frontend/src/
 │   └── finance.js           authApi, userApi, transactionApi, categoryApi
 ├── components/              AppShell, Dialog (native <dialog>), TransactionDialog, ConfirmDialog,
 │                            charts (SVG), Icon, EmptyState, Spinner, ProtectedRoute, …
-├── pages/                   Login, Register, Dashboard, History, Profile
+├── pages/                   Login, Register, ForgotPassword, ResetPassword, VerifyEmail, Dashboard, History, Profile
 ├── styles/                  tokens.css · base.css · components.css · layout.css
 └── utils/format.js          Currency/date formatting, amount parsing, integer-cent maths
 ```
 
-Routes: `/login`, `/register` (only when anonymous), `/dashboard`, `/history`, `/profile` (only when authenticated); `/` and unknown paths redirect to `/dashboard` (and from there to `/login` if there is no session).
+Routes: `/login`, `/register`, `/forgot-password` (only when anonymous), `/reset-password`, `/verify-email` (always reachable: opened from e-mail links), `/dashboard`, `/history`, `/profile` (only when authenticated); `/` and unknown paths redirect to `/dashboard` (and from there to `/login` if there is no session).
 
 ## Talking to the API
 
@@ -47,8 +47,8 @@ Components use BEM-like class names (`.btn--primary`, `.card__header`, `.tx-tabl
 
 ## Accessibility
 
-Semantic landmarks (`nav`, `main`, `header`), a skip link, labelled form controls with `aria-invalid`/`aria-describedby` errors, native `<dialog>` for modals (focus trap, Escape to close, focus restoration), visible `:focus-visible` rings, `aria-label` on icon-only buttons, a visually hidden data table behind each chart, live regions for toasts and filtered totals, and text colours whose contrast was computed against their intended backgrounds (body text 16:1, muted text ≥ 5.5:1, income/expense colours ≥ 4.7:1, hint/placeholder text 4.9:1 on white). No automated accessibility audit or screen-reader test has been run.
+Semantic landmarks (`nav`, `main`, `header`), a skip link, labelled form controls with `aria-invalid`/`aria-describedby` errors, native `<dialog>` for modals (focus trap, Escape to close, focus restoration), visible `:focus-visible` rings, `aria-label` on icon-only buttons, a visually hidden data table behind each chart, live regions for toasts and filtered totals, and text colours whose contrast was computed against their intended backgrounds (body text 16:1, muted text ≥ 5.5:1, income/expense colours ≥ 4.7:1, hint/placeholder text 4.9:1 on white). An automated axe-core audit (WCAG 2.0/2.1 A and AA) runs on every screen, including the dialogs, in `e2e/run.mjs` and currently reports no serious or critical violations. Manual screen-reader testing has not been done.
 
 ## Responsive behaviour
 
-Verified in Chromium at 1366×800, 820×1100 and 390×844: no horizontal overflow on the dashboard or transaction history, the drawer menu opens from the top bar below 960 px, and dialogs fit the viewport.
+Verified in Chromium at 1366×800, 820×1100 and 390×844 (the tablet and phone widths are checked on every `e2e` run): no horizontal overflow on the dashboard, transaction history or profile, the drawer menu opens from the top bar below 960 px, and dialogs fit the viewport.

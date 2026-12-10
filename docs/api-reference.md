@@ -27,9 +27,10 @@ curl -s -c jar -b jar -H "X-XSRF-TOKEN: $T" -H 'Content-Type: application/json' 
 |--------|---------|
 | `400` | Validation failed, malformed JSON, or a business rule was violated (for example unknown category) |
 | `401` | No/expired session, or wrong credentials on login |
-| `403` | CSRF token missing or wrong |
+| `403` | CSRF token missing or wrong; or login refused because the e-mail is not verified |
 | `404` | Resource does not exist **or belongs to another user** |
 | `409` | Username or e-mail already in use |
+| `429` | Too many failed logins; see the `Retry-After` header (seconds) |
 | `500` | Unexpected error (details are only in the server log) |
 
 **Money and dates.** Amounts are JSON numbers with at most two decimals. Timestamps are ISO-8601 local date-times without zone (`2026-12-09T18:30:00`). Transaction `type` is `income` or `expense`.
@@ -52,8 +53,10 @@ Creates an account (does not log in).
 // request
 { "username": "maria", "email": "maria@example.com", "password": "senha-segura-1" }
 // 201 Created
-{ "id": 7, "username": "maria", "email": "maria@example.com" }
+{ "id": 7, "username": "maria", "email": "maria@example.com", "emailVerified": true }
 ```
+
+`emailVerified` is `true` when the server has no mail configuration (nothing to verify) and `false` for new accounts when it has.
 
 Errors: `400` with `fieldErrors` (e.g. `{"error":"Informe um e-mail válido.","fieldErrors":{"email":"Informe um e-mail válido.","username":"Informe o nome de usuário.","password":"A senha deve ter entre 8 e 72 caracteres."}}`), `409` (`E-mail já cadastrado.` / `Nome de usuário já cadastrado.`).
 
@@ -66,7 +69,19 @@ Errors: `400` with `fieldErrors` (e.g. `{"error":"Informe um e-mail válido.","f
 { "id": 7, "username": "maria", "email": "maria@example.com" }
 ```
 
-Errors: `400` (blank fields), `401 {"error":"E-mail ou senha incorretos."}` – identical for unknown e-mail and wrong password.
+Errors: `400` (blank fields), `401 {"error":"E-mail ou senha incorretos."}` – identical for unknown e-mail and wrong password; `429 {"error":"Muitas tentativas. Tente novamente em alguns minutos."}` with `Retry-After` after 5 failures for the same e-mail and address (20 per address); `403` if `REQUIRE_EMAIL_VERIFICATION=true`, mail is configured and the e-mail is unconfirmed.
+
+### `POST /auth/forgot-password` – public
+
+`{ "email": "maria@example.com" }` → always `202 Accepted`, whether or not the address exists. If it does and mail is configured, a link (`<FRONTEND_URL>/reset-password?token=…`, valid 1 hour) is e-mailed. Without `MAIL_HOST` nothing is sent.
+
+### `POST /auth/reset-password` – public
+
+`{ "token": "…", "newPassword": "8–72 characters" }` → `204`. Ends **all** sessions of that user. `400` for an unknown, expired or already used token (`{"error":"Link inválido ou expirado."}`) or an invalid password.
+
+### `POST /auth/verify-email` – public
+
+`{ "token": "…" }` → `204` and the account becomes verified (24-hour, single-use link). `400` as above.
 
 ### `POST /auth/logout` – session
 
@@ -86,10 +101,20 @@ Partial update; omitted or `null` fields are unchanged.
 // request
 { "username": "maria2", "email": "maria2@example.com" }
 // 200 OK
-{ "id": 7, "username": "maria2", "email": "maria2@example.com" }
+{ "id": 7, "username": "maria2", "email": "maria2@example.com", "emailVerified": false }
 ```
 
+Changing the e-mail resets `emailVerified` to `false` (and sends a link) when mail is configured.
+
 Errors: `400` (invalid e-mail, blank value, length), `409` (value belongs to another account).
+
+### `POST /api/user/password` – session
+
+`{ "currentPassword": "…", "newPassword": "8–72 characters" }` → `204`. Ends the user's **other** sessions; the caller stays logged in. `400 {"error":"Senha atual incorreta."}` for a wrong current password (deliberately not `401`, which clients treat as "session expired").
+
+### `POST /api/user/resend-verification` – session
+
+`202`. Re-sends the verification link if the e-mail is unverified and mail is configured; otherwise does nothing.
 
 ## Categories
 

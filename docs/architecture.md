@@ -81,7 +81,7 @@ Validation failures produce `400` with `fieldErrors`; an unknown category produc
 
 ## Authentication and session lifecycle
 
-The authentication model is a server-side session identified by a cookie. It replaces an earlier design in which the browser stored a plain `userId` cookie that the server trusted blindly (anyone could impersonate any user by editing the cookie).
+The authentication model is a database-backed session (Spring Session JDBC) identified by a cookie. It replaces an earlier design in which the browser stored a plain `userId` cookie that the server trusted blindly (anyone could impersonate any user by editing the cookie).
 
 ```mermaid
 sequenceDiagram
@@ -103,16 +103,20 @@ sequenceDiagram
 |--------|----------------|
 | Password storage | BCrypt (`BCryptPasswordEncoder`, default strength). Raw passwords are never stored or logged; passwords are limited to 72 characters (BCrypt's input limit). |
 | Credential check | `UserService.authenticate` returns one generic failure for unknown e-mail and wrong password, and compares against a decoy hash for unknown e-mails to keep response times comparable. |
-| Session | Created by `SessionAuthenticator` via `HttpSessionSecurityContextRepository`; the principal is `AuthenticatedUser(id)`. If a session already exists its id is rotated first (session-fixation defence). |
+| Session | Created by `SessionAuthenticator` via `HttpSessionSecurityContextRepository`; the principal is `AuthenticatedUser(id)`, whose name is the user id, so Spring Session indexes every session by user. Stored in the `spring_session*` tables (migration V2): sessions survive restarts and are shared by instances. If a session already exists its id is rotated first (session-fixation defence). |
 | Cookie | `JSESSIONID`: `HttpOnly`, `SameSite=Lax`, `Secure` when `SESSION_COOKIE_SECURE=true`. Idle timeout `SESSION_TIMEOUT` (default 7 days). |
 | Logout | `POST /auth/logout` (Spring Security): invalidates the session, clears the authentication and deletes the cookie. |
+| Login throttling | `LoginAttemptLimiter` (in memory, per instance): `MAX_FAILED_LOGINS` (5) failures for the same e-mail + remote address, or `MAX_FAILED_LOGINS_PER_ADDRESS` (20) from one address, block further attempts for `LOGIN_LOCK_MINUTES` (15) with `429` + `Retry-After`. A success clears the e-mail + address counter. Keying on the pair means an attacker cannot lock a victim out from other networks. |
+| Password change / reset | `POST /api/user/password` checks the current password; `POST /auth/reset-password` redeems a token. Both then call `SessionRevoker`, which deletes the user's other sessions (all of them for a reset). |
+| E-mail tokens | `AuthTokenService` issues 256-bit random, single-use, expiring tokens (reset 1 h, verification 24 h), stores only their SHA-256 hash in `auth_tokens`, and invalidates older open tokens of the same purpose. Unknown, expired, reused or wrong-purpose tokens all give the same `400`. `POST /auth/forgot-password` always answers `202` so addresses cannot be enumerated. |
+| E-mail verification | Optional: only active when `MAIL_HOST` is configured. New accounts are then unverified and receive a link; with `REQUIRE_EMAIL_VERIFICATION=true` login is refused (`403`) until confirmed. Without a mail server accounts start verified. Changing the e-mail address resets verification. Mail is sent after the transaction commits and a delivery failure is logged (without the link) but never fails the request. |
 | CSRF | Double-submit cookie. `CookieCsrfTokenRepository` writes `XSRF-TOKEN` (not `HttpOnly`, so the SPA can read it); `CsrfCookieFilter` makes sure it is issued on every response; writes must echo it in `X-XSRF-TOKEN`. |
 | CORS | Only origins from `app.cors.allowed-origins`, credentials allowed, headers `Content-Type`, `X-XSRF-TOKEN`, `Accept`. |
-| Public endpoints | `POST /auth/register`, `POST /auth/login`, `/swagger`, `/swagger-ui/**`, `/v3/api-docs/**`, `/error`. Everything else requires a session. |
+| Public endpoints | `POST /auth/register`, `/auth/login`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/verify-email`, plus `/swagger`, `/swagger-ui/**`, `/v3/api-docs/**`, `/error`. Everything else requires a session. |
 | Authorization | The owner id always comes from the session principal. A transaction owned by someone else is reported as `404`, so ids cannot be probed. |
 | Error disclosure | Unexpected exceptions are logged server-side and answered with a generic `500`; `server.error.include-*` is `never`. |
 
-Known limitations: no brute-force protection, sessions are in server memory (lost on restart, not shared between instances), and the double-submit cookie requires the SPA and API to share a site (cookies are host-scoped, not port-scoped, so `localhost:3000` → `localhost:8080` works).
+Known limitations: throttling counters are per instance and keyed on the remote address (behind a proxy configure `server.forward-headers-strategy` so the real client address is used), and the double-submit cookie requires the SPA and API to share a site (cookies are host-scoped, not port-scoped, so `localhost:3000` → `localhost:8080` works). E-mail delivery was verified with a mocked `JavaMailSender`, not a live SMTP server.
 
 ## Business rules
 
@@ -131,11 +135,13 @@ Implemented in `TransactionService`, `FinancialSummaryService` and `UserService`
 
 | Decision | Rationale / trade-off |
 |----------|----------------------|
-| Server-side session instead of JWT | Keeps the existing cookie-based model, allows real logout/invalidation and keeps credentials out of JavaScript. Trade-off: state in server memory (see limitations). |
+| Server-side session instead of JWT | Keeps the existing cookie-based model, allows real logout/revocation and keeps credentials out of JavaScript. Trade-off: one small database read/write per request. |
+| Sessions in PostgreSQL (Spring Session JDBC) | Sessions survive restarts and can be revoked per user (needed for password change). No extra infrastructure; Redis would be faster at scale but adds a service. |
+| Optional e-mail | Reset and verification need an SMTP server that a learning project may not have, so they switch on only with `MAIL_HOST`; without it nothing can be sent and nothing blocks the user. |
 | CSRF enabled with a cookie token | Cookie auth is exposed to CSRF; `SameSite=Lax` alone is not relied upon. Cost: the client must send the header. |
 | Summary computed in the backend | One place for money arithmetic with `BigDecimal` and one query instead of the client summing floats. Trade-off: it reads all of a user's transactions (fine at personal scale; an SQL aggregate is the next step if volumes grow). |
 | `TransactionType` enum over magic strings/ids | Removes the hard-coded "ids 1–7 are income" assumption from the client; categories are served by `GET /api/categories`. The legacy database literals (`entrada`/`saida`) are kept for compatibility. |
 | DTOs as Java records | Immutable, concise, validated at the boundary. Entities are never serialised. |
 | Lazy associations + entity graph | `Transaction.user`/`category` are lazy; the list query fetches categories in the same SQL statement (no N+1). |
-| `ddl-auto=update`, no migration tool | Unchanged from the original; adding Flyway to an existing, unversioned schema needs a baseline decision and is listed as a recommendation. |
+| Flyway with baseline-on-migrate | The schema is versioned and reviewable. V1 is the schema the original application created with `ddl-auto=update`; existing databases are baselined at 1 (verified by upgrading a database created by the original code, with data) and new ones run V1. Hibernate runs with `ddl-auto=validate`, so drift fails fast. |
 | One generic error body | `{"error", "fieldErrors"}` for every failure, produced by `GlobalExceptionHandler`; controllers have no try/catch. |

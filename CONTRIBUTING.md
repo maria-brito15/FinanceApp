@@ -9,7 +9,10 @@ Thanks for helping improve FinanceApp. The day-to-day details (commands, convent
    ```bash
    cd backend && ./mvnw test
    cd frontend && CI=true npm test -- --watchAll=false && CI=true npm run build
+   # UI changes: start the stack and run the browser checks
+   cd e2e && npm install && node run.mjs
    ```
+   Schema changes need a new Flyway migration (see [docs/database.md](docs/database.md)).
 5. **Document**: update JavaDoc, the relevant file in `docs/`, the README when setup or features change, and add a line to [CHANGELOG.md](CHANGELOG.md).
 6. **Commit** with [Conventional Commits](https://www.conventionalcommits.org/) (`feat(ui): …`, `fix(security): …`) and open a pull request describing what changed and how you verified it.
 
