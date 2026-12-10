@@ -42,6 +42,8 @@ Thumbs.db
 # Environment variables / secrets
 .env
 *.env
+.env.*
+!.env.example
 
 # Ignore build artifacts but allow source
 !**/src/main/**/target/
@@ -59,3 +61,7 @@ Thumbs.db
 
 # Misc
 HELP.md
+
+# Frontend local overrides / build output
+frontend/.env.local
+frontend/build/
