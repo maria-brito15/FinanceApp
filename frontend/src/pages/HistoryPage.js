@@ -1,189 +1,225 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import Header from '../components/Header';
-import Footer from '../components/Footer';
-import '../App.css';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import PageHeader from '../components/PageHeader';
+import Icon from '../components/Icon';
+import EmptyState from '../components/EmptyState';
+import ConfirmDialog from '../components/ConfirmDialog';
+import TransactionDialog from '../components/TransactionDialog';
+import { PageLoading } from '../components/Spinner';
+import { useToast } from '../context/ToastContext';
+import { categoryApi, transactionApi } from '../services/finance';
+import { parseError } from '../services/api';
+import { formatCurrency, formatDate, toCents, toDateInputValue } from '../utils/format';
 
-function formatDateBrazil(dateString) {
-  console.log('formatDateBrazil received:', dateString);
-  if (!dateString) return 'Data Inválida';
+const PAGE_SIZE = 50;
+const TYPE_FILTERS = [['all', 'Todas'], ['income', 'Entradas'], ['expense', 'Saídas']];
 
-  try {
-    const dateObj = new Date(dateString);
-    if (isNaN(dateObj)) return 'Data Inválida';
+export default function HistoryPage() {
+  const toast = useToast();
+  const [transactions, setTransactions] = useState(null);
+  const [categories, setCategories] = useState([]);
+  const [error, setError] = useState('');
+  const [filters, setFilters] = useState({ search: '', type: 'all', categoryId: '', from: '', to: '' });
+  const [visible, setVisible] = useState(PAGE_SIZE);
+  const [editing, setEditing] = useState(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
-    return dateObj.toLocaleString('pt-BR', {
-      timeZone: 'America/Sao_Paulo',
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour12: false,
+  const load = useCallback(async () => {
+    try {
+      const [txs, cats] = await Promise.all([transactionApi.list(), categoryApi.list()]);
+      setTransactions(txs);
+      setCategories(cats);
+      setError('');
+    } catch (err) {
+      setError(parseError(err, 'Falha ao carregar as transações.').message);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { setVisible(PAGE_SIZE); }, [filters]);
+
+  const filtered = useMemo(() => {
+    if (!transactions) return [];
+    const term = filters.search.trim().toLowerCase();
+    return transactions.filter((tx) => {
+      const day = toDateInputValue(tx.dateTime);
+      return (!term || tx.title.toLowerCase().includes(term))
+        && (filters.type === 'all' || tx.type === filters.type)
+        && (!filters.categoryId || String(tx.categoryId) === filters.categoryId)
+        && (!filters.from || day >= filters.from)
+        && (!filters.to || day <= filters.to);
     });
-  } catch (error) {
-    console.error('Error Formatting Date:', error);
-    return 'Data Inválida';
+  }, [transactions, filters]);
+
+  const totals = useMemo(() => {
+    let income = 0;
+    let expense = 0;
+    filtered.forEach((tx) => {
+      if (tx.type === 'income') income += toCents(tx.amount); else expense += toCents(tx.amount);
+    });
+    return { income: income / 100, expense: expense / 100, net: (income - expense) / 100 };
+  }, [filtered]);
+
+  const setFilter = (name) => (e) => setFilters((f) => ({ ...f, [name]: e.target.value }));
+  const hasFilters = filters.search || filters.type !== 'all' || filters.categoryId || filters.from || filters.to;
+  const categoryOptions = categories.filter((c) => filters.type === 'all' || c.type === filters.type);
+
+  const openCreate = () => { setEditing(null); setDialogOpen(true); };
+  const openEdit = (tx) => { setEditing(tx); setDialogOpen(true); };
+
+  const handleSaved = (_saved, wasEdit) => {
+    setDialogOpen(false);
+    toast.success(wasEdit ? 'Transação atualizada.' : 'Transação adicionada.');
+    load();
+  };
+
+  const confirmDelete = async () => {
+    setDeleting(true);
+    try {
+      await transactionApi.remove(pendingDelete.id);
+      toast.success('Transação excluída.');
+      setPendingDelete(null);
+      load();
+    } catch (err) {
+      toast.error(parseError(err).message);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const newButton = (
+    <button type="button" className="btn btn--primary" onClick={openCreate} disabled={!categories.length}>
+      <Icon name="plus" />Nova transação
+    </button>
+  );
+
+  if (error && !transactions) {
+    return (
+      <>
+        <PageHeader title="Transações" />
+        <div className="alert alert--error" role="alert"><Icon name="alert" />{error}</div>
+        <div><button type="button" className="btn btn--secondary" onClick={load}>Tentar novamente</button></div>
+      </>
+    );
   }
-}
+  if (!transactions) return <PageLoading />;
 
-const HistoryPage = () => {
-  const navigate = useNavigate();
-  const [user, setUser] = useState(null);
-  const [transactions, setTransactions] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    async function fetchUser() {
-      try {
-        const resp = await fetch('http://localhost:8080/auth/me', {
-          credentials: 'include',
-        });
-
-        if (!resp.ok) {
-          if (resp.status === 401) {
-            navigate('/login');
-            return;
-          }
-          throw new Error('Erro ao Buscar Usuário');
-        }
-
-        const data = await resp.json();
-        setUser(data);
-      } catch (err) {
-        console.error(err);
-        setError('Falha ao Carregar Dados do Usuário');
-        setLoading(false);
-      }
-    }
-
-    fetchUser();
-  }, [navigate]);
-
-  useEffect(() => {
-    if (!user) return;
-
-    async function fetchTransactions() {
-      try {
-        setLoading(true);
-        const resp = await fetch(`http://localhost:8080/api/transactions`, {
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-        });
-
-        if (!resp.ok) {
-          if (resp.status === 401) {
-            navigate('/login');
-            return;
-          }
-          throw new Error('Erro ao Buscar Transações');
-        }
-
-        const data = await resp.json();
-
-        const transactionsWithType = data
-          .map((tx) => {
-            const catId = Number(tx.categoryId);
-            return {
-              ...tx,
-              type: catId >= 1 && catId <= 7 ? 'income' : 'expense',
-            };
-          })
-          .sort((a, b) => new Date(b.dateTime || 0) - new Date(a.dateTime || 0));
-
-        setTransactions(transactionsWithType);
-        setError(null);
-      } catch (err) {
-        console.error(err);
-        setError('Falha ao Carregar Transações. Por Favor, Tente Novamente.');
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    fetchTransactions();
-  }, [user, navigate]);
+  const shown = filtered.slice(0, visible);
 
   return (
-    <div className="d-flex flex-column min-vh-100 bg-light">
-      <Header />
+    <>
+      <PageHeader title="Transações" subtitle="Todas as suas entradas e saídas.">{newButton}</PageHeader>
 
-      <main className="flex-grow-1 d-flex justify-content-center align-items-center py-5">
-        <div className="container-fluid">
-          <div className="row justify-content-center">
-            <div className="col-12 col-md-10 col-lg-8 col-xl-6">
-
-              {/* Welcome Card */}
-              <div className="card shadow-sm border-0 mb-4">
-                <div className="card-body py-4 text-center">
-                  <h3 className="fw-bold text-primary mb-1">
-                    Histórico de {user ? user.username : 'Usuário'}
-                  </h3>
-                  <p className="text-muted mb-0">
-                    Todas as suas transações registradas
-                  </p>
-                </div>
-              </div>
-
-              {/* Transactions List */}
-              <div className="card shadow-sm border-0 mb-4">
-                <div className="card-header bg-primary text-white text-center">
-                  <h5 className="mb-0">Transações</h5>
-                </div>
-                <div className="card-body" style={{ maxHeight: '300px', overflowY: 'auto' }}>
-                  {loading ? (
-                    <div className="text-center">
-                      <div className="spinner-border text-primary" role="status">
-                        <span className="visually-hidden">Carregando...</span>
-                      </div>
-                    </div>
-                  ) : error ? (
-                    <div className="alert alert-danger text-center">{error}</div>
-                  ) : transactions.length === 0 ? (
-                    <p className="text-center text-muted">Nenhuma transação encontrada.</p>
-                  ) : (
-                    <div className="list-group">
-                      {transactions.map(tx => (
-                        <div
-                          key={tx.id}
-                          className={`list-group-item d-flex justify-content-between align-items-center 
-                            ${tx.type === 'income' ? 'list-group-item-success' : 'list-group-item-danger'}`}
-                        >
-                          <div>
-                            <h6 className="mb-1 fw-semibold">{tx.title}</h6>
-                            <small className="text-muted">
-                              {formatDateBrazil(tx.dateTime)}
-                            </small>
-                          </div>
-                          <div className={`fw-bold ${tx.type === 'income' ? 'text-success' : 'text-danger'}`}>
-                            R$ {parseFloat(tx.amount || 0).toFixed(2)}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="d-flex justify-content-center gap-3">
-                <button
-                  className="fw-semibold btn btn-outline-primary px-4 py-2 rounded-pill flex-fill"
-                  style={{ maxWidth: '200px', transition: 'all 0.3s ease' }}
-                  onClick={() => navigate('/dashboard')}
-                >
-                  Voltar
-                </button>
-              </div>
-
+      <div className="card">
+        <form className="toolbar" role="search" onSubmit={(e) => e.preventDefault()}>
+          <div className="field toolbar__search">
+            <label className="field__label" htmlFor="f-search">Buscar</label>
+            <input id="f-search" className="input" type="search" placeholder="Descrição da transação"
+              value={filters.search} onChange={setFilter('search')} />
+          </div>
+          <div className="field toolbar__type">
+            <span className="field__label" id="f-type-label">Tipo</span>
+            <div className="segmented" role="radiogroup" aria-labelledby="f-type-label">
+              {TYPE_FILTERS.map(([value, label]) => (
+                <label key={value} className="segmented__option">
+                  <input type="radio" name="f-type" value={value} checked={filters.type === value}
+                    onChange={() => setFilters((f) => ({ ...f, type: value, categoryId: '' }))} />
+                  <span>{label}</span>
+                </label>
+              ))}
             </div>
           </div>
-        </div>
-      </main>
+          <div className="field">
+            <label className="field__label" htmlFor="f-category">Categoria</label>
+            <select id="f-category" className="select" value={filters.categoryId} onChange={setFilter('categoryId')}>
+              <option value="">Todas</option>
+              {categoryOptions.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+          <div className="field">
+            <label className="field__label" htmlFor="f-from">De</label>
+            <input id="f-from" className="input" type="date" value={filters.from} max={filters.to || undefined} onChange={setFilter('from')} />
+          </div>
+          <div className="field">
+            <label className="field__label" htmlFor="f-to">Até</label>
+            <input id="f-to" className="input" type="date" value={filters.to} min={filters.from || undefined} onChange={setFilter('to')} />
+          </div>
+          {hasFilters && (
+            <button type="button" className="btn btn--ghost btn--sm"
+              onClick={() => setFilters({ search: '', type: 'all', categoryId: '', from: '', to: '' })}>
+              Limpar filtros
+            </button>
+          )}
+        </form>
 
-      <Footer />
-    </div>
+        {transactions.length === 0 ? (
+          <EmptyState icon="list" title="Nenhuma transação registrada" action={newButton}>
+            Adicione sua primeira entrada ou saída para começar.
+          </EmptyState>
+        ) : filtered.length === 0 ? (
+          <EmptyState icon="search" title="Nada encontrado">
+            Nenhuma transação corresponde aos filtros selecionados.
+          </EmptyState>
+        ) : (
+          <>
+            <table className="tx-table">
+              <caption className="sr-only">Lista de transações</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Descrição</th>
+                  <th scope="col">Categoria</th>
+                  <th scope="col">Data</th>
+                  <th scope="col" className="num">Valor</th>
+                  <th scope="col"><span className="sr-only">Ações</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((tx) => {
+                  const income = tx.type === 'income';
+                  return (
+                    <tr key={tx.id}>
+                      <td data-col="title" className="tx-title">{tx.title}</td>
+                      <td data-col="category"><span className={`badge badge--${tx.type}`}>{tx.categoryName}</span></td>
+                      <td data-col="date" className="tx-date">{formatDate(tx.dateTime)}</td>
+                      <td data-col="amount" className={`num money ${income ? 'money--income' : 'money--expense'}`}>
+                        <span className="sr-only">{income ? 'Entrada de ' : 'Saída de '}</span>
+                        {income ? '+' : '−'} {formatCurrency(tx.amount)}
+                      </td>
+                      <td data-col="actions">
+                        <div className="tx-actions">
+                          <button type="button" className="icon-btn" onClick={() => openEdit(tx)}
+                            aria-label={`Editar ${tx.title}`} title="Editar"><Icon name="edit" /></button>
+                          <button type="button" className="icon-btn icon-btn--danger" onClick={() => setPendingDelete(tx)}
+                            aria-label={`Excluir ${tx.title}`} title="Excluir"><Icon name="trash" /></button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {filtered.length > visible && (
+              <div style={{ padding: 'var(--space-4)', textAlign: 'center' }}>
+                <button type="button" className="btn btn--secondary" onClick={() => setVisible((v) => v + PAGE_SIZE)}>
+                  Mostrar mais ({filtered.length - visible} restantes)
+                </button>
+              </div>
+            )}
+            <div className="totals-bar" aria-live="polite">
+              <div><span>{filtered.length} transações · Entradas </span><strong className="money money--income">{formatCurrency(totals.income)}</strong></div>
+              <div><span>Saídas </span><strong className="money money--expense">{formatCurrency(totals.expense)}</strong></div>
+              <div><span>Resultado </span><strong className="money">{formatCurrency(totals.net)}</strong></div>
+            </div>
+          </>
+        )}
+      </div>
+
+      <TransactionDialog open={dialogOpen} transaction={editing} categories={categories}
+        onClose={() => setDialogOpen(false)} onSaved={handleSaved} />
+      <ConfirmDialog open={Boolean(pendingDelete)} title="Excluir transação?"
+        message={pendingDelete ? `“${pendingDelete.title}” (${formatCurrency(pendingDelete.amount)}) será removida permanentemente.` : ''}
+        confirmLabel="Excluir" busy={deleting} onConfirm={confirmDelete} onCancel={() => setPendingDelete(null)} />
+    </>
   );
-};
-
-export default HistoryPage;
+}

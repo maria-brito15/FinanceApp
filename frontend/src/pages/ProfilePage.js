@@ -1,155 +1,91 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import Header from '../components/Header';
-import Footer from '../components/Footer';
-import '../App.css';
+import { useEffect, useState } from 'react';
+import PageHeader from '../components/PageHeader';
+import Icon from '../components/Icon';
+import Spinner from '../components/Spinner';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { userApi } from '../services/finance';
+import { parseError } from '../services/api';
+import { initials } from '../utils/format';
 
-const ProfilePage = () => {
-  const navigate = useNavigate();
-  const [user, setUser] = useState(null);
-  const [data, setData] = useState({
-    username: '',
-    email: '',
-  });
+export default function ProfilePage() {
+  const { user, setUser } = useAuth();
+  const toast = useToast();
+  const [form, setForm] = useState({ username: '', email: '' });
+  const [errors, setErrors] = useState({});
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    async function fetchUser() {
-      try {
-        const resp = await fetch("http://localhost:8080/auth/me", {
-          credentials: 'include'
-        });
+    if (user) setForm({ username: user.username, email: user.email });
+  }, [user]);
 
-        if (!resp.ok) {
-          throw new Error('Erro ao Buscar Usuário');
-        }
-
-        const data = await resp.json();
-        setUser(data);
-        setData({
-          username: data.username || '',
-          email: data.email || ''
-        });
-      } catch (err) {
-        console.error(err);
-      }
-    }
-
-    fetchUser();
-  }, []);
-
-  const handleInputChange = (e) => {
-    const { name, value } = e.target;
-    setData(prev => ({
-      ...prev,
-      [name]: value
-    }));
+  const set = (name) => (e) => {
+    setForm((f) => ({ ...f, [name]: e.target.value }));
+    setErrors((prev) => ({ ...prev, [name]: undefined }));
   };
 
-  const handleSubmit = async (e) => {
+  const dirty = form.username !== user.username || form.email !== user.email;
+
+  const submit = async (e) => {
     e.preventDefault();
-
+    setError('');
+    setSaving(true);
     try {
-      const resp = await fetch("http://localhost:8080/api/user/edit", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        credentials: "include",
-        body: JSON.stringify(data),
-      });
-
-      if (!resp.ok) {
-        const text = await resp.text();
-        throw new Error(text || "Erro ao atualizar perfil");
-      }
-
-      const updatedUser = await resp.json();
-      setUser(updatedUser);
-      alert("Perfil atualizado com sucesso!");
+      const updated = await userApi.update({ username: form.username, email: form.email });
+      setUser(updated);
+      setErrors({});
+      toast.success('Perfil atualizado.');
     } catch (err) {
-      console.error(err);
-      alert(`Erro: ${err.message}`);
+      const parsed = parseError(err);
+      setErrors(parsed.fieldErrors);
+      setError(parsed.message);
+    } finally {
+      setSaving(false);
     }
   };
+
+  const invalid = (name) => ({
+    'aria-invalid': errors[name] ? 'true' : undefined,
+    'aria-describedby': errors[name] ? `err-${name}` : undefined,
+  });
 
   return (
-    <div className="d-flex flex-column min-vh-100 bg-light">
-      <Header />
-
-      <main className="flex-grow-1 d-flex justify-content-center align-items-center py-5">
-        <div className="container-fluid">
-          <div className="row justify-content-center">
-            <div className="col-12 col-md-10 col-lg-8 col-xl-6">
-
-              {/* Profile Card */}
-              <div className="card shadow-sm border-0 mb-4">
-                <div className="card-body py-4 text-center">
-                  <h3 className="fw-bold text-primary mb-1">
-                    Perfil de {user ? user.username : 'Usuário'}
-                  </h3>
-                  <p className="text-muted mb-0">
-                    Gerencie suas informações de conta.
-                  </p>
-                </div>
-              </div>
-
-              {/* Edit Profile Form */}
-              <div className="card shadow-sm border-0 mb-4">
-                <div className="card-header bg-primary text-white text-center">
-                  <h5 className="mb-0">Editar Perfil</h5>
-                </div>
-                <div className="card-body">
-                  <form onSubmit={handleSubmit}>
-                    <div className="mb-3">
-                      <label className="form-label fw-semibold">Nome de Usuário</label>
-                      <input
-                        type="text"
-                        className="form-control"
-                        name="username"
-                        value={data.username}
-                        onChange={handleInputChange}
-                      />
-                    </div>
-
-                    <div className="mb-3">
-                      <label className="form-label fw-semibold">Email</label>
-                      <input
-                        type="email"
-                        className="form-control"
-                        name="email"
-                        value={data.email}
-                        onChange={handleInputChange}
-                      />
-                    </div>
-
-                    <button
-                      type="submit"
-                      className="rounded-pill px-4 py-2 btn btn-primary w-100 fw-semibold"
-                    >
-                      Salvar Alterações
-                    </button>
-                  </form>
-                </div>
-              </div>
-
-              <div className="d-flex justify-content-center gap-3">
-                <button
-                  className="fw-semibold btn btn-outline-primary px-4 py-2 rounded-pill flex-fill"
-                  style={{ maxWidth: '200px', transition: 'all 0.3s ease' }}
-                  onClick={() => navigate('/dashboard')}
-                >
-                  Voltar
-                </button>
-              </div>
-
+    <>
+      <PageHeader title="Perfil" subtitle="Gerencie as informações da sua conta." />
+      <div className="card" style={{ maxWidth: 560 }}>
+        <div className="card__header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+            <span className="avatar" aria-hidden="true">{initials(user.username)}</span>
+            <div>
+              <h2 className="card__title">{user.username}</h2>
+              <p className="card__subtitle">{user.email}</p>
             </div>
           </div>
         </div>
-      </main>
-
-      <Footer />
-    </div>
+        <form className="card__body form-grid" onSubmit={submit} noValidate>
+          {error && !Object.values(errors).some(Boolean) && (
+            <div className="alert alert--error" role="alert"><Icon name="alert" />{error}</div>
+          )}
+          <div className="field">
+            <label className="field__label" htmlFor="username">Nome de usuário</label>
+            <input id="username" className="input" required maxLength={50} value={form.username}
+              onChange={set('username')} {...invalid('username')} />
+            {errors.username && <span id="err-username" className="field__error">{errors.username}</span>}
+          </div>
+          <div className="field">
+            <label className="field__label" htmlFor="email">E-mail</label>
+            <input id="email" className="input" type="email" required maxLength={100} value={form.email}
+              onChange={set('email')} {...invalid('email')} />
+            {errors.email && <span id="err-email" className="field__error">{errors.email}</span>}
+          </div>
+          <div>
+            <button type="submit" className="btn btn--primary" disabled={saving || !dirty}>
+              {saving && <Spinner label="Salvando…" />}Salvar alterações
+            </button>
+          </div>
+        </form>
+      </div>
+    </>
   );
-};
-
-export default ProfilePage;
+}
