@@ -8,6 +8,9 @@ import com.financeapp.financeapp.exception.InvalidRequestException;
 import com.financeapp.financeapp.exception.ResourceNotFoundException;
 import com.financeapp.financeapp.models.User;
 import com.financeapp.financeapp.repository.UserRepository;
+import com.financeapp.financeapp.security.LoginAttemptLimiter;
+import com.financeapp.financeapp.exception.EmailNotVerifiedException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,12 +28,26 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final AccountSecurityService accountSecurity;
+    private final LoginAttemptLimiter limiter;
+    private final int maxFailedLogins;
+    private final int maxFailedLoginsPerAddress;
+    private final boolean requireVerification;
     /** Compared against when the e-mail is unknown so both failures cost the same time. */
     private final String decoyHash;
 
-    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder,
+                       AccountSecurityService accountSecurity, LoginAttemptLimiter limiter,
+                       @Value("${app.auth.max-failed-logins}") int maxFailedLogins,
+                       @Value("${app.auth.max-failed-logins-per-address}") int maxFailedLoginsPerAddress,
+                       @Value("${app.auth.require-email-verification}") boolean requireVerification) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.accountSecurity = accountSecurity;
+        this.limiter = limiter;
+        this.maxFailedLogins = maxFailedLogins;
+        this.maxFailedLoginsPerAddress = maxFailedLoginsPerAddress;
+        this.requireVerification = requireVerification;
         this.decoyHash = passwordEncoder.encode("decoy-password-for-timing");
     }
 
@@ -51,11 +68,52 @@ public class UserService {
         if (userRepository.existsByUsername(username)) {
             throw new DuplicateResourceException("Nome de usuário já cadastrado.");
         }
-        return userRepository.save(new User(username, email, passwordEncoder.encode(request.password())));
+        User user = new User(username, email, passwordEncoder.encode(request.password()));
+        // Without a mail server there is nothing to verify against, so the account starts verified.
+        user.setEmailVerified(!accountSecurity.isMailEnabled());
+        User saved = userRepository.save(user);
+        accountSecurity.sendVerification(saved);
+        return saved;
     }
 
     /**
-     * Verifies credentials.
+     * Throttled login: verifies credentials and enforces the failed-attempt limits.
+     *
+     * <p>Failures are counted per "e-mail + client address" and, with a higher ceiling
+     * ({@code app.auth.max-failed-logins-per-address}), per client address alone, so one address cannot lock a victim out from everywhere yet cannot try unlimited
+     * guesses either.
+     *
+     * @param email e-mail (case-insensitive)
+     * @param password clear-text password
+     * @param clientAddress remote address of the caller
+     * @return the authenticated account
+     * @throws com.financeapp.financeapp.exception.TooManyRequestsException if the caller is blocked
+     * @throws InvalidCredentialsException if the credentials are wrong
+     * @throws EmailNotVerifiedException if verification is required and still pending
+     */
+    @Transactional(readOnly = true)
+    public User login(String email, String password, String clientAddress) {
+        String accountKey = "u:" + normalizeEmail(email) + "|" + clientAddress;
+        String addressKey = "ip:" + clientAddress;
+        limiter.check(accountKey);
+        limiter.check(addressKey);
+        User user;
+        try {
+            user = authenticate(email, password);
+        } catch (InvalidCredentialsException ex) {
+            limiter.failure(accountKey, maxFailedLogins);
+            limiter.failure(addressKey, maxFailedLoginsPerAddress);
+            throw ex;
+        }
+        limiter.reset(accountKey);
+        if (requireVerification && accountSecurity.isMailEnabled() && !user.isEmailVerified()) {
+            throw new EmailNotVerifiedException();
+        }
+        return user;
+    }
+
+    /**
+     * Verifies credentials without any throttling.
      *
      * @param email e-mail (case-insensitive)
      * @param password clear-text password
@@ -113,7 +171,13 @@ public class UserService {
             if (userRepository.existsByEmailIgnoreCaseAndIdNot(email, id)) {
                 throw new DuplicateResourceException("E-mail já cadastrado.");
             }
-            user.setEmail(email);
+            if (!email.equals(user.getEmail())) {
+                user.setEmail(email);
+                if (accountSecurity.isMailEnabled()) {
+                    user.setEmailVerified(false);
+                    accountSecurity.sendVerification(user);
+                }
+            }
         }
         return user;
     }

@@ -40,6 +40,9 @@ public class User {
     @Column(nullable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 
+    @Column(name = "email_verified", nullable = false)
+    private boolean emailVerified;
+
     protected User() {
         // required by JPA
     }
@@ -64,6 +67,11 @@ public class User {
     public void setEmail(String email) { this.email = email; }
 
     public String getPasswordHash() { return passwordHash; }
+    public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
+
+    /** @return whether the owner proved control of {@link #getEmail()} (or no verification is configured) */
+    public boolean isEmailVerified() { return emailVerified; }
+    public void setEmailVerified(boolean emailVerified) { this.emailVerified = emailVerified; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
 }

@@ -30,9 +30,9 @@ import java.util.List;
  * HTTP security rules.
  *
  * <ul>
- *   <li><b>Authentication:</b> server-side session identified by the {@code HttpOnly} {@code JSESSIONID}
- *       cookie (see {@link com.financeapp.financeapp.security.SessionAuthenticator}).</li>
- *   <li><b>Authorization:</b> only registration, login and the API documentation are public;
+ *   <li><b>Authentication:</b> database-backed session (Spring Session JDBC) identified by the {@code HttpOnly}
+ *       {@code JSESSIONID} cookie (see {@link com.financeapp.financeapp.security.SessionAuthenticator}).</li>
+ *   <li><b>Authorization:</b> only registration, login, the recovery endpoints and the API documentation are public;
  *       everything else, including all of {@code /api/**}, requires a session.</li>
  *   <li><b>CSRF:</b> double-submit cookie. The {@code XSRF-TOKEN} cookie is readable by the SPA, which
  *       echoes it in the {@code X-XSRF-TOKEN} header on every state-changing request.</li>
@@ -53,7 +53,8 @@ public class SecurityConfig {
             // A JSON API has nothing to "return to after login": avoid creating anonymous sessions.
             .requestCache(cache -> cache.disable())
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login").permitAll()
+                .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login", "/auth/forgot-password",
+                        "/auth/reset-password", "/auth/verify-email").permitAll()
                 .requestMatchers("/swagger", "/swagger-ui/**", "/v3/api-docs/**", "/error").permitAll()
                 .anyRequest().authenticated())
             .exceptionHandling(ex -> ex

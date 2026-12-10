@@ -8,7 +8,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
-import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -31,15 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * End-to-end tests of the HTTP contract through the real security filter chain and an in-memory
  * database. Each test registers fresh, uniquely named users so tests stay independent.
  */
-@SpringBootTest
-@AutoConfigureMockMvc
-@ActiveProfiles("test")
-class ApiIntegrationTest {
-
-    private static final String PASSWORD = "s3cret-pass";
-
-    @Autowired MockMvc mvc;
-    @Autowired ObjectMapper json;
+class ApiIntegrationTest extends ApiTestSupport {
 
     private String emailA;
     private String emailB;
@@ -79,11 +70,12 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.password").doesNotExist())
                 .andReturn();
 
-        assertThat(result.getResponse().getHeaders("Set-Cookie").toString()).doesNotContain("userId");
-        MockHttpSession session = (MockHttpSession) result.getRequest().getSession(false);
+        String setCookie = result.getResponse().getHeaders("Set-Cookie").toString();
+        assertThat(setCookie).doesNotContain("userId").contains("JSESSIONID").contains("HttpOnly");
+        Cookie session = result.getResponse().getCookie("JSESSIONID");
         assertThat(session).isNotNull();
 
-        mvc.perform(get("/auth/me").session(session)).andExpect(status().isOk())
+        mvc.perform(get("/auth/me").cookie(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value(emailA));
     }
 
@@ -103,15 +95,15 @@ class ApiIntegrationTest {
 
     @Test
     void logoutInvalidatesTheSession() throws Exception {
-        MockHttpSession session = sessionFor(emailA);
-        mvc.perform(post("/auth/logout").session(session).with(csrf())).andExpect(status().isOk());
-        mvc.perform(get("/auth/me").session(session)).andExpect(status().isUnauthorized());
+        Cookie session = sessionFor(emailA);
+        mvc.perform(post("/auth/logout").cookie(session).with(csrf())).andExpect(status().isOk());
+        mvc.perform(get("/auth/me").cookie(session)).andExpect(status().isUnauthorized());
     }
 
     @Test
     void stateChangingRequestsWithoutCsrfTokenAreRejected() throws Exception {
-        MockHttpSession session = sessionFor(emailA);
-        mvc.perform(post("/api/transactions").session(session).contentType(MediaType.APPLICATION_JSON)
+        Cookie session = sessionFor(emailA);
+        mvc.perform(post("/api/transactions").cookie(session).contentType(MediaType.APPLICATION_JSON)
                 .content(transactionJson(8, "Almoço", "12.50"))).andExpect(status().isForbidden());
     }
 
@@ -128,8 +120,8 @@ class ApiIntegrationTest {
 
     @Test
     void profileUpdateRejectsAnotherUsersEmail() throws Exception {
-        MockHttpSession session = sessionFor(emailA);
-        mvc.perform(post("/api/user/edit").session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        Cookie session = sessionFor(emailA);
+        mvc.perform(post("/api/user/edit").cookie(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + emailB + "\"}"))
                 .andExpect(status().isConflict());
     }
@@ -138,90 +130,90 @@ class ApiIntegrationTest {
 
     @Test
     void createListUpdateAndDeleteTransaction() throws Exception {
-        MockHttpSession session = sessionFor(emailA);
+        Cookie session = sessionFor(emailA);
 
         long id = createTransaction(session, 8, "Almoço", "12.50");
 
-        mvc.perform(get("/api/transactions").session(session)).andExpect(status().isOk())
+        mvc.perform(get("/api/transactions").cookie(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].title").value("Almoço"))
                 .andExpect(jsonPath("$[0].type").value("expense"))
                 .andExpect(jsonPath("$[0].categoryName").value("Alimentação"));
 
-        mvc.perform(put("/api/transactions/" + id).session(session).with(csrf())
+        mvc.perform(put("/api/transactions/" + id).cookie(session).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(transactionJson(1, "Salário", "3000.00")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.type").value("income"))
                 .andExpect(jsonPath("$.amount").value(3000.00));
 
-        mvc.perform(delete("/api/transactions/" + id).session(session).with(csrf()))
+        mvc.perform(delete("/api/transactions/" + id).cookie(session).with(csrf()))
                 .andExpect(status().isNoContent());
-        mvc.perform(delete("/api/transactions/" + id).session(session).with(csrf()))
+        mvc.perform(delete("/api/transactions/" + id).cookie(session).with(csrf()))
                 .andExpect(status().isNotFound());
     }
 
     @Test
     void usersCannotSeeOrModifyEachOthersTransactions() throws Exception {
-        MockHttpSession a = sessionFor(emailA);
-        MockHttpSession b = sessionFor(emailB);
+        Cookie a = sessionFor(emailA);
+        Cookie b = sessionFor(emailB);
         long idOfA = createTransaction(a, 8, "Privado", "10.00");
 
-        mvc.perform(get("/api/transactions").session(b)).andExpect(jsonPath("$.length()").value(0));
-        mvc.perform(put("/api/transactions/" + idOfA).session(b).with(csrf())
+        mvc.perform(get("/api/transactions").cookie(b)).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(put("/api/transactions/" + idOfA).cookie(b).with(csrf())
                 .contentType(MediaType.APPLICATION_JSON).content(transactionJson(8, "Hack", "1.00")))
                 .andExpect(status().isNotFound());
-        mvc.perform(delete("/api/transactions/" + idOfA).session(b).with(csrf()))
+        mvc.perform(delete("/api/transactions/" + idOfA).cookie(b).with(csrf()))
                 .andExpect(status().isNotFound());
-        mvc.perform(get("/api/transactions").session(a)).andExpect(jsonPath("$.length()").value(1))
+        mvc.perform(get("/api/transactions").cookie(a)).andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].title").value("Privado"));
     }
 
     @Test
     void ownerInThePayloadIsIgnored() throws Exception {
-        MockHttpSession a = sessionFor(emailA);
-        MockHttpSession b = sessionFor(emailB);
-        long bId = json.readTree(mvc.perform(get("/auth/me").session(b)).andReturn().getResponse()
+        Cookie a = sessionFor(emailA);
+        Cookie b = sessionFor(emailB);
+        long bId = json.readTree(mvc.perform(get("/auth/me").cookie(b)).andReturn().getResponse()
                 .getContentAsString()).get("id").asLong();
 
-        mvc.perform(post("/api/transactions").session(a).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/transactions").cookie(a).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"userId\":" + bId + ",\"categoryId\":8,\"title\":\"x\",\"amount\":5.00}"))
                 .andExpect(status().isCreated());
 
-        mvc.perform(get("/api/transactions").session(b)).andExpect(jsonPath("$.length()").value(0));
-        mvc.perform(get("/api/transactions").session(a)).andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(get("/api/transactions").cookie(b)).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/transactions").cookie(a)).andExpect(jsonPath("$.length()").value(1));
     }
 
     @Test
     void invalidTransactionsAreRejectedWithFieldErrors() throws Exception {
-        MockHttpSession session = sessionFor(emailA);
+        Cookie session = sessionFor(emailA);
         for (String amount : new String[] {"0", "-5.00", "1.234"}) {
-            mvc.perform(post("/api/transactions").session(session).with(csrf())
+            mvc.perform(post("/api/transactions").cookie(session).with(csrf())
                             .contentType(MediaType.APPLICATION_JSON).content(transactionJson(8, "x", amount)))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.fieldErrors.amount").exists());
         }
-        mvc.perform(post("/api/transactions").session(session).with(csrf())
+        mvc.perform(post("/api/transactions").cookie(session).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\" \",\"amount\":1}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.title").exists())
                 .andExpect(jsonPath("$.fieldErrors.categoryId").exists());
-        mvc.perform(post("/api/transactions").session(session).with(csrf())
+        mvc.perform(post("/api/transactions").cookie(session).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(transactionJson(9999, "x", "1.00")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("Categoria não encontrada."));
-        mvc.perform(post("/api/transactions").session(session).with(csrf())
+        mvc.perform(post("/api/transactions").cookie(session).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{not json"))
                 .andExpect(status().isBadRequest());
     }
 
     @Test
     void summaryAddsMoneyWithoutFloatingPointError() throws Exception {
-        MockHttpSession session = sessionFor(emailA);
+        Cookie session = sessionFor(emailA);
         createTransaction(session, 1, "Salário", "1000.10");
         createTransaction(session, 8, "Café", "0.10");
         createTransaction(session, 8, "Pão", "0.20");
 
-        mvc.perform(get("/api/transactions/summary").session(session)).andExpect(status().isOk())
+        mvc.perform(get("/api/transactions/summary").cookie(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalIncome").value(1000.10))
                 .andExpect(jsonPath("$.totalExpense").value(0.30))
                 .andExpect(jsonPath("$.balance").value(999.80))
@@ -231,8 +223,8 @@ class ApiIntegrationTest {
 
     @Test
     void categoriesExposeTheirDirection() throws Exception {
-        MockHttpSession session = sessionFor(emailA);
-        mvc.perform(get("/api/categories").session(session)).andExpect(status().isOk())
+        Cookie session = sessionFor(emailA);
+        mvc.perform(get("/api/categories").cookie(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(17))
                 .andExpect(jsonPath("$[0].type").value("income"))
                 .andExpect(jsonPath("$[16].type").value("expense"));
@@ -240,40 +232,9 @@ class ApiIntegrationTest {
 
     @Test
     void unexpectedErrorsDoNotLeakInternals() throws Exception {
-        MockHttpSession session = sessionFor(emailA);
-        String body = mvc.perform(get("/api/transactions/not-a-number").session(session))
+        Cookie session = sessionFor(emailA);
+        String body = mvc.perform(get("/api/transactions/not-a-number").cookie(session))
                 .andReturn().getResponse().getContentAsString();
         assertThat(body).doesNotContain("Exception").doesNotContain("at com.financeapp");
-    }
-
-    // ---- helpers ------------------------------------------------------------------------
-
-    private org.springframework.test.web.servlet.ResultActions register(String username, String email) throws Exception {
-        return mvc.perform(post("/auth/register").with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(java.util.Map.of(
-                        "username", username, "email", email, "password", PASSWORD))));
-    }
-
-    private org.springframework.test.web.servlet.ResultActions login(String email, String password) throws Exception {
-        return mvc.perform(post("/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(java.util.Map.of("email", email, "password", password))));
-    }
-
-    private MockHttpSession sessionFor(String email) throws Exception {
-        MvcResult result = login(email, PASSWORD).andExpect(status().isOk()).andReturn();
-        return (MockHttpSession) result.getRequest().getSession(false);
-    }
-
-    private long createTransaction(MockHttpSession session, int categoryId, String title, String amount)
-            throws Exception {
-        MockHttpServletRequestBuilder request = post("/api/transactions").session(session).with(csrf())
-                .contentType(MediaType.APPLICATION_JSON).content(transactionJson(categoryId, title, amount));
-        JsonNode created = json.readTree(mvc.perform(request).andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString());
-        return created.get("id").asLong();
-    }
-
-    private static String transactionJson(int categoryId, String title, String amount) {
-        return "{\"categoryId\":" + categoryId + ",\"title\":\"" + title + "\",\"amount\":" + amount + "}";
     }
 }
