@@ -1,224 +1,229 @@
 # FinanceApp
 
-A personal finance manager: register your income and expenses, see your balance at a glance and understand where your money goes. The application is a Spring Boot REST API with a React single-page client. The user interface is in Brazilian Portuguese and amounts are shown in BRL.
+**Português** · [English](README.en.md)
 
-> Status: a learning project that is functional end to end. It has no license file; all rights are reserved by the author until one is added.
+Gerenciador de finanças pessoais: registre receitas e despesas, acompanhe o saldo e veja para onde vai o seu dinheiro. É formado por uma API REST em Spring Boot e uma interface em React.
 
-## Features
+![Java 21](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-6DB33F?logo=springboot&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![tests Playwright](https://img.shields.io/badge/tests-Playwright-2EAD33?logo=playwright&logoColor=white)
 
-- **Accounts** – registration (unique username and e-mail, password of 8–72 characters), login, logout, profile editing, password change, and – when an SMTP server is configured – password reset and e-mail verification by single-use links.
-- **Sessions** – database-backed session in an `HttpOnly`, `SameSite=Lax` cookie (survives restarts), CSRF protection, login throttling, passwords stored as BCrypt hashes. See [Authentication & security](#authentication--security).
-- **Transactions** – create, list, edit and delete income and expense entries. Every entry belongs to a category (17 are seeded) which decides whether it is income or an expense. Users can only ever see and change their own data.
-- **Dashboard** – current balance, income and expenses of the last 7 days, income vs. expenses for the last 6 months, this month's expenses by category and the latest transactions.
-- **Transaction history** – search, filter by type / category / date range, edit, delete with confirmation, and totals for the filtered set.
-- **API docs** – OpenAPI JSON at `/v3/api-docs` and Swagger UI at `/swagger` (the exact endpoint reference is in [docs/api-reference.md](docs/api-reference.md)).
+> **Status:** projeto de aprendizado, funcional de ponta a ponta.
 
-## Technology stack
+## Sumário
 
-| Layer | Technology |
-|-------|------------|
-| Backend | Java 21+ (builds with `--release 21`, verified on JDK 25), Spring Boot 3.5.3, Spring Web, Spring Data JPA / Hibernate, Spring Security, Spring Session JDBC, Spring Mail, Bean Validation, springdoc-openapi 2.8.9 |
-| Database | PostgreSQL (tested with 16) with Flyway migrations; H2 in-memory for automated tests |
-| Frontend | React 19, React Router 7, Axios, Create React App 5 (`react-scripts`), plain CSS with design tokens (no UI framework) |
-| Build & test | Maven (wrapper included), npm, JUnit 5 / MockMvc, Jest + Testing Library, Playwright + axe-core (e2e) |
+- [Funcionalidades](#funcionalidades)
+- [Tecnologias](#tecnologias)
+- [Como executar](#como-executar)
+- [Estrutura do projeto](#estrutura-do-projeto)
+- [Arquitetura](#arquitetura)
+- [Autenticação e segurança](#autenticação-e-segurança)
+- [API](#api)
+- [Telas](#telas)
+- [Testes](#testes)
+- [Solução de problemas](#solução-de-problemas)
+- [Melhorias futuras](#melhorias-futuras)
+- [Contribuição](#contribuição)
+- [Licença](#licença)
 
-## Architecture overview
+## Funcionalidades
+
+- **Contas:** cadastro, login, edição de perfil e troca de senha. Com um servidor SMTP configurado, também recuperação de senha e verificação de e-mail.
+- **Transações:** criação, edição e exclusão de receitas e despesas, em 17 categorias. Cada usuário só acessa os próprios dados.
+- **Painel:** saldo atual, últimos 7 dias, receitas e despesas dos últimos 6 meses, despesas do mês por categoria e transações recentes.
+- **Histórico:** busca, filtros por tipo, categoria e período, e totais do resultado.
+- **Segurança:** sessão guardada no banco, proteção CSRF, limite de tentativas de login e senhas com BCrypt.
+- **Documentação da API:** Swagger UI em `/swagger` e OpenAPI em `/v3/api-docs`.
+
+## Tecnologias
+
+| Camada | Escolha |
+|---|---|
+| Back-end | Java 21, Spring Boot 3.5, Spring Data JPA, Spring Security e Spring Session |
+| Banco de dados | PostgreSQL 16 com migrações Flyway; H2 nos testes |
+| Interface | React 19, React Router 7, Axios e CSS puro |
+| Testes | JUnit 5, MockMvc, Jest, Testing Library, Playwright e axe-core |
+| Build | Maven (wrapper incluído) e Create React App |
+
+## Como executar
+
+É preciso ter JDK 21 ou mais recente, Node.js com npm e PostgreSQL ou Docker. O Maven não precisa ser instalado, pois o projeto inclui o wrapper.
+
+```bash
+git clone https://github.com/maria-brito15/FinanceApp.git
+cd FinanceApp
+cp .env.example .env                              # depois, edite DB_PASSWORD
+cp frontend/.env.example frontend/.env.local      # opcional: só para mudar o endereço da API
+(cd frontend && npm ci)
+docker compose up -d db                           # PostgreSQL com o banco financeapp
+```
+
+Para usar um PostgreSQL já instalado, crie um banco chamado `financeapp` e um usuário igual ao do `.env`. O Flyway cria as tabelas na primeira execução, e as 17 categorias são cadastradas automaticamente. Veja [docs/database.md](docs/database.md).
+
+```bash
+# Terminal 1: API em http://localhost:8080
+set -a; source .env; set +a
+cd backend && ./mvnw spring-boot:run
+
+# Terminal 2: interface em http://localhost:3000
+cd frontend && npm start
+```
+
+Para gerar a versão de produção da interface, rode `npm run build` em `frontend/`.
+
+### Variáveis de ambiente
+
+| Variável | Obrigatória | Padrão | Uso |
+|---|---|---|---|
+| `DB_USERNAME`, `DB_PASSWORD` | sim | – | Usuário e senha do banco |
+| `DB_URL` | não | `jdbc:postgresql://localhost:5432/financeapp` | Endereço do banco |
+| `CORS_ALLOWED_ORIGINS` | não | `http://localhost:3000` | Origens que podem chamar a API, separadas por vírgula |
+| `SESSION_TIMEOUT` | não | `7d` | Tempo de inatividade da sessão |
+| `MAX_FAILED_LOGINS` | não | `5` | Falhas de login por e-mail e endereço antes do bloqueio |
+| `MAX_FAILED_LOGINS_PER_ADDRESS` | não | `20` | Falhas de login por endereço antes do bloqueio |
+| `LOGIN_LOCK_MINUTES` | não | `15` | Duração do bloqueio |
+| `FRONTEND_URL` | não | `http://localhost:3000` | Endereço usado nos links dos e-mails |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | não | – / `587` / – / – / `no-reply@financeapp.local` | Servidor SMTP. **Sem `MAIL_HOST`, nenhum e-mail é enviado:** as contas já começam verificadas e não há recuperação de senha |
+| `MAIL_SMTP_AUTH`, `MAIL_STARTTLS` | não | `true` | Opções do SMTP |
+| `REQUIRE_EMAIL_VERIFICATION` | não | `false` | Exige e-mail confirmado para o login, quando há SMTP |
+| `SESSION_COOKIE_SECURE` | não | `false` | Use `true` com HTTPS |
+| `JPA_SHOW_SQL` | não | `false` | Mostra o SQL no log |
+
+A interface lê `REACT_APP_API_URL`, com padrão `http://localhost:8080`. **Nunca envie o `.env` ao repositório.**
+
+## Estrutura do projeto
+
+```
+FinanceApp/
+├── backend/                      aplicação Spring Boot (Maven)
+│   ├── pom.xml
+│   └── src/
+│       ├── main/java/com/financeapp/financeapp/
+│       │   ├── config/           segurança (sessão, CSRF, CORS), senhas e relógio
+│       │   ├── controller/       rotas REST (/auth, /api/...)
+│       │   ├── dto/              dados de entrada e saída, com validação
+│       │   ├── exception/        exceções e tratamento global de erros
+│       │   ├── models/           entidades JPA e o enum TransactionType
+│       │   ├── repository/       repositórios Spring Data (consultas por dono)
+│       │   ├── security/         criação da sessão, usuário autenticado e filtro CSRF
+│       │   ├── seeders/          categorias criadas na primeira execução
+│       │   └── service/          regras de negócio
+│       ├── main/resources/application.properties
+│       ├── main/resources/db/migration/   migrações Flyway (V1 base, V2 sessões, V3 tokens)
+│       └── test/                 testes de unidade e de integração (H2)
+├── frontend/                     aplicação React
+│   └── src/{components,context,pages,services,styles,utils}
+├── e2e/                          testes ponta a ponta e de acessibilidade
+├── docs/                         arquitetura, banco, API, desenvolvimento e interface
+├── docker-compose.yml            PostgreSQL para desenvolvimento
+├── .env.example                  modelo das variáveis de ambiente
+├── CONTRIBUTING.md
+└── CHANGELOG.md
+```
+
+## Arquitetura
 
 ```mermaid
 flowchart LR
-    SPA["React SPA<br/>(localhost:3000)"] -- "JSON over HTTP<br/>JSESSIONID + X-XSRF-TOKEN" --> SEC
+    SPA["React SPA<br/>(localhost:3000)"] -- "JSON via HTTP<br/>JSESSIONID + X-XSRF-TOKEN" --> SEC
     subgraph API["Spring Boot API (localhost:8080)"]
-        SEC["Security filter chain<br/>CORS · CSRF · session"] --> C["Controllers"]
+        SEC["Filtros de segurança<br/>CORS · CSRF · sessão"] --> C["Controllers"]
         C --> S["Services"]
         S --> R["Repositories (Spring Data JPA)"]
     end
     R --> DB[("PostgreSQL")]
 ```
 
-Controllers only translate HTTP, services own the business rules (balances, ownership checks, account rules) and repositories own persistence. More detail, sequence diagrams and design decisions: [docs/architecture.md](docs/architecture.md).
+Os controllers só tratam do HTTP, os services concentram as regras de negócio e os repositories cuidam dos dados. Mais detalhes em [docs/architecture.md](docs/architecture.md).
 
-## Project structure
+## Autenticação e segurança
 
-```text
-FinanceApp/
-├── backend/                      Spring Boot application (Maven)
-│   ├── pom.xml
-│   └── src/
-│       ├── main/java/com/financeapp/financeapp/
-│       │   ├── config/           Security (session, CSRF, CORS), password encoder, clock
-│       │   ├── controller/       REST endpoints (/auth, /api/...)
-│       │   ├── dto/              Request/response records with validation
-│       │   ├── exception/        Domain exceptions and the global error handler
-│       │   ├── models/           JPA entities and the TransactionType enum
-│       │   ├── repository/       Spring Data repositories (owner-scoped queries)
-│       │   ├── security/         Session establishment, principal, CSRF cookie filter
-│       │   ├── seeders/          First-start category seeding
-│       │   └── service/          Business logic
-│       ├── main/resources/application.properties
-│       ├── main/resources/db/migration/   Flyway migrations (V1 baseline, V2 sessions, V3 tokens)
-│       └── test/                 Unit + integration tests (H2)
-├── frontend/                     React single-page app
-│   └── src/{components,context,pages,services,styles,utils}
-├── e2e/                          Playwright end-to-end + axe accessibility suite
-├── docs/                         Architecture, database, API, development, frontend
-├── docker-compose.yml            Development PostgreSQL
-├── .env.example                  Backend / database environment template
-├── CONTRIBUTING.md
-└── CHANGELOG.md
-```
+- **Login:** a sessão fica no banco, e o navegador guarda só o cookie `JSESSIONID` (`HttpOnly`, `SameSite=Lax`). O identificador muda a cada login e é invalidado no logout.
+- **Limite de tentativas:** depois de 5 falhas para o mesmo e-mail e endereço, ou 20 para o mesmo endereço, o login responde `429` por 15 minutos.
+- **Senhas:** trocar ou redefinir a senha encerra as outras sessões. Os links enviados por e-mail têm uso único, expiram (1 h ou 24 h) e são guardados só como hash SHA-256.
+- **Permissões:** o dono de uma transação vem sempre da sessão. Transações de outros usuários respondem `404`.
+- **CSRF:** as requisições de escrita precisam enviar o valor do cookie `XSRF-TOKEN` no cabeçalho `X-XSRF-TOKEN`.
+- **Erros:** seguem o formato `{"error": "...", "fieldErrors": {...}}`, sem detalhes internos.
+- **Limitações:** a contagem de tentativas fica em memória, por instância. O envio de e-mail só foi testado com um simulador, não com um servidor SMTP real.
 
-## Prerequisites
+## API
 
-- **JDK 21 or newer** (the build targets Java 21; verified with 25).
-- **Node.js and npm** (verified with Node 24).
-- **PostgreSQL** (verified with 16) – or Docker, to run the provided `docker-compose.yml`.
+Rotas em JSON. Os detalhes estão em [docs/api-reference.md](docs/api-reference.md).
 
-Maven does not need to be installed; use the wrapper (`backend/mvnw`).
+| Método e rota | Login | Uso |
+|---|---|---|
+| `POST /auth/register` | Não | Cria uma conta |
+| `POST /auth/login` | Não | Inicia a sessão |
+| `POST /auth/logout` | Sim | Encerra a sessão |
+| `POST /auth/forgot-password` | Não | Envia o link de recuperação (sempre `202`) |
+| `POST /auth/reset-password` | Não | Define uma nova senha pelo link |
+| `POST /auth/verify-email` | Não | Confirma o e-mail pelo link |
+| `GET /auth/me` | Sim | Usuário atual |
+| `POST /api/user/edit` | Sim | Altera nome de usuário e e-mail |
+| `POST /api/user/password` | Sim | Troca a senha |
+| `POST /api/user/resend-verification` | Sim | Reenvia o e-mail de verificação |
+| `GET /api/categories` | Sim | Lista as categorias |
+| `GET /api/transactions` | Sim | Lista as transações do usuário |
+| `GET /api/transactions/summary` | Sim | Dados do painel |
+| `POST /api/transactions` | Sim | Cria uma transação |
+| `PUT /api/transactions/{id}` | Sim | Altera uma transação |
+| `DELETE /api/transactions/{id}` | Sim | Exclui uma transação |
 
-## Installation & setup
+## Telas
 
-```bash
-git clone <repository-url> FinanceApp
-cd FinanceApp
-cp .env.example .env                              # then edit DB_PASSWORD
-cp frontend/.env.example frontend/.env.local      # optional: only to change the API URL
-(cd frontend && npm ci)
-```
+| Rota | Tela |
+|---|---|
+| `/login`, `/register`, `/forgot-password` | Acesso à conta |
+| `/reset-password`, `/verify-email` | Abertas pelos links dos e-mails |
+| `/dashboard` | Saldo, gráficos e transações recentes |
+| `/history` | Lista de transações com busca e filtros |
+| `/profile` | Dados da conta e troca de senha |
 
-### Environment configuration
+O menu lateral vira uma gaveta em tablets e celulares, e a tabela de transações vira uma lista de cartões. Veja [docs/frontend.md](docs/frontend.md).
 
-The backend reads these environment variables (names match `backend/src/main/resources/application.properties`):
-
-| Variable | Required | Default | Purpose |
-|----------|----------|---------|---------|
-| `DB_USERNAME` | yes | – | Database user |
-| `DB_PASSWORD` | yes | – | Database password |
-| `DB_URL` | no | `jdbc:postgresql://localhost:5432/financeapp` | JDBC URL |
-| `CORS_ALLOWED_ORIGINS` | no | `http://localhost:3000` | Comma-separated browser origins allowed to call the API |
-| `SESSION_TIMEOUT` | no | `7d` | Idle session timeout |
-| `MAX_FAILED_LOGINS` | no | `5` | Failed logins per e-mail + address before a lock |
-| `MAX_FAILED_LOGINS_PER_ADDRESS` | no | `20` | Failed logins per address (any e-mail) before a lock |
-| `LOGIN_LOCK_MINUTES` | no | `15` | Lock duration, also the counting window |
-| `FRONTEND_URL` | no | `http://localhost:3000` | Base URL used in e-mail links |
-| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | no | – / `587` / – / – / `no-reply@financeapp.local` | SMTP server. **Without `MAIL_HOST` no e-mail is sent**: accounts start verified and password reset is unavailable |
-| `MAIL_SMTP_AUTH`, `MAIL_STARTTLS` | no | `true` | SMTP options |
-| `REQUIRE_EMAIL_VERIFICATION` | no | `false` | Refuse login until the e-mail is confirmed (only with mail configured) |
-| `SESSION_COOKIE_SECURE` | no | `false` | Set to `true` behind HTTPS |
-| `JPA_SHOW_SQL` | no | `false` | Log SQL statements |
-
-The frontend reads `REACT_APP_API_URL` (default `http://localhost:8080`). **Never commit `.env`**; it is git-ignored.
-
-### Database setup
-
-Start PostgreSQL with the provided compose file (it uses `DB_USERNAME` / `DB_PASSWORD` from `.env` and creates the `financeapp` database):
+## Testes
 
 ```bash
-docker compose up -d db
+cd backend && ./mvnw test                            # 37 testes, sem banco externo
+cd frontend && CI=true npm test -- --watchAll=false  # 33 testes de unidade e de componentes
+cd e2e && npm install && node run.mjs                # 31 verificações no navegador (requer a aplicação em execução)
 ```
 
-Or use an existing server: create a database named `financeapp` and a user matching your `.env`.
+Veja o que cada suíte cobre em [docs/development.md](docs/development.md).
 
-The schema is managed by Flyway (`backend/src/main/resources/db/migration`) and runs automatically at start-up; Hibernate only validates it. A new database gets every migration; a database created by an earlier version of the application is recognised and baselined at version 1, then upgraded. `CategorySeeder` inserts the 17 default categories when the `categories` table is empty. Details: [docs/database.md](docs/database.md).
+## Solução de problemas
 
-## Running the application
+| Sintoma | Causa e solução |
+|---|---|
+| `Connection refused` ao iniciar a API | O PostgreSQL está parado ou `DB_URL` está errada. Rode `docker compose up -d db`. |
+| `password authentication failed for user "${DB_USERNAME}"` | As variáveis não foram carregadas no terminal: `set -a; source .env; set +a`. Com o usuário real na mensagem, as credenciais estão erradas. |
+| O login funciona, mas o resto responde `401` ou `403` | A origem da interface não está em `CORS_ALLOWED_ORIGINS`, ou os cookies estão bloqueados. |
+| `403 Requisição não autorizada` com curl | Falta o cabeçalho `X-XSRF-TOKEN`. |
+| `./mvnw: Permission denied` | `chmod +x backend/mvnw` |
+| Porta 5432, 8080 ou 3000 em uso | Encerre o outro programa ou mude a porta. |
+| `429` no login | Muitas tentativas. Aguarde 15 minutos. |
+| `Schema-validation: missing table/column` | O banco está diferente do esperado. Compare com [docs/database.md](docs/database.md). |
+| `Migrations have failed validation` | Uma migração já aplicada foi editada. Crie uma nova em vez de alterar a antiga. |
+| E-mails não chegam | `MAIL_HOST` não foi definido ou os dados do SMTP estão errados. |
 
-```bash
-# Terminal 1 – API on http://localhost:8080
-set -a; source .env; set +a
-cd backend && ./mvnw spring-boot:run
+## Melhorias futuras
 
-# Terminal 2 – web app on http://localhost:3000
-cd frontend && npm start
-```
+- Teste de envio com um servidor SMTP real e e-mails em HTML
+- Limite de tentativas compartilhado entre instâncias
+- Paginação e filtros de transações no servidor
+- Categorias e orçamentos por usuário
+- Testes manuais com leitor de tela
 
-Open <http://localhost:3000>, create an account and add your first transaction. Swagger UI is at <http://localhost:8080/swagger>.
+## Contribuição
 
-Production build of the client: `cd frontend && npm run build` (output in `frontend/build/`). No deployment workflow exists in this repository.
+Veja [CONTRIBUTING.md](CONTRIBUTING.md). As mudanças estão em [CHANGELOG.md](CHANGELOG.md).
 
-## Authentication & security
+## Licença
 
-- **Login** verifies the BCrypt hash and creates a session stored in the database (Spring Session JDBC); the browser only holds the opaque `JSESSIONID` cookie (`HttpOnly`, `SameSite=Lax`, `Secure` when `SESSION_COOKIE_SECURE=true`). The session id is rotated on login and invalidated on logout; sessions survive backend restarts.
-- **Throttling** – after 5 failed logins for the same e-mail from the same address (or 20 from one address) login answers `429` with `Retry-After` for 15 minutes. Counters are in memory, per instance.
-- **Credentials** – changing or resetting a password ends the user's other sessions. Reset and verification links are random 256-bit single-use tokens that expire (1 h / 24 h) and are stored only as SHA-256 hashes.
-- **Authorization** – everything except registration, login, the recovery endpoints and the API docs requires a session. The owner of a transaction always comes from the session, never from the request, and other users' transactions are answered with `404`.
-- **CSRF** – double-submit cookie: the API sets a readable `XSRF-TOKEN` cookie and requires its value in the `X-XSRF-TOKEN` header on `POST`/`PUT`/`DELETE`. The client sends it automatically.
-- **Errors** return `{"error": "...", "fieldErrors": {...}}` and never stack traces. Login failures are deliberately indistinguishable (wrong password vs. unknown e-mail).
-- **Limits**: throttling is per instance and keyed on the remote address (behind a reverse proxy configure `server.forward-headers-strategy`); e-mail delivery has only been tested against a mocked sender, not a live SMTP server.
+Nenhuma licença foi definida ainda. Todos os direitos são reservados.
 
-Full details: [docs/architecture.md#authentication-and-session-lifecycle](docs/architecture.md#authentication-and-session-lifecycle).
+---
 
-## Testing
-
-```bash
-cd backend && ./mvnw test                           # 37 tests, no external database needed (H2 + Flyway)
-cd frontend && CI=true npm test -- --watchAll=false  # 33 unit and component tests
-cd frontend && CI=true npm run build                 # compiles; warnings fail the build
-cd backend && ./mvnw javadoc:javadoc                 # API docs in target/reports/apidocs
-cd e2e && npm install && node run.mjs                # 31 browser checks incl. axe-core audit (needs the stack running)
-```
-
-See [docs/development.md](docs/development.md) for what the tests cover.
-
-## API documentation
-
-Endpoint summary (all JSON; details, payloads and error cases in [docs/api-reference.md](docs/api-reference.md)):
-
-| Method & path | Auth | Purpose |
-|---------------|------|---------|
-| `POST /auth/register` | – | Create an account |
-| `POST /auth/login` | – | Start a session |
-| `POST /auth/logout` | session | End the session |
-| `POST /auth/forgot-password` | – | Send a reset link (always `202`) |
-| `POST /auth/reset-password` | – | Set a new password from a reset link |
-| `POST /auth/verify-email` | – | Confirm an e-mail from a link |
-| `GET /auth/me` | session | Current user |
-| `POST /api/user/edit` | session | Update username / e-mail |
-| `POST /api/user/password` | session | Change password |
-| `POST /api/user/resend-verification` | session | Re-send the verification e-mail |
-| `GET /api/categories` | session | List categories |
-| `GET /api/transactions` | session | List own transactions |
-| `GET /api/transactions/summary` | session | Dashboard figures |
-| `POST /api/transactions` | session | Create a transaction |
-| `PUT /api/transactions/{id}` | session | Replace a transaction |
-| `DELETE /api/transactions/{id}` | session | Delete a transaction |
-
-## UI overview
-
-| Route | Screen |
-|-------|--------|
-| `/login`, `/register`, `/forgot-password` | Authentication (split layout with a brand panel on wide screens) |
-| `/reset-password`, `/verify-email` | Opened from e-mail links |
-| `/dashboard` | Balance, last-7-days income/expenses, monthly chart, expenses by category, recent transactions |
-| `/history` | Searchable, filterable transaction list with edit and delete |
-| `/profile` | Edit username and e-mail, change password |
-
-The layout uses a persistent sidebar on laptops and a drawer menu on tablets and phones; the transaction table turns into a card list on narrow screens. See [docs/frontend.md](docs/frontend.md).
-
-## Troubleshooting
-
-| Symptom | Cause / fix |
-|---------|-------------|
-| Backend fails with `Connection refused` | PostgreSQL is not running or `DB_URL` is wrong. `docker compose up -d db`, then retry. |
-| `FATAL: password authentication failed for user "${DB_USERNAME}"` (literal `${DB_USERNAME}`) | The variables are not exported in the shell that starts Maven: `set -a; source .env; set +a`. With real values, the same message means the credentials do not match the database. |
-| Login works but every call returns `401` / `403` in the browser | The SPA is served from an origin that is not in `CORS_ALLOWED_ORIGINS`, or cookies are blocked. |
-| `403 Requisição não autorizada` on writes with curl | Missing CSRF header: send the `XSRF-TOKEN` cookie value as `X-XSRF-TOKEN` (see the API reference). |
-| `./mvnw: Permission denied` | `chmod +x backend/mvnw` (fixed in this repository, but may reappear on file systems that drop the executable bit). |
-| Port 5432 / 8080 / 3000 already in use | Stop the other process or change the port mapping. |
-| `429` on login | Too many failed attempts; wait for `Retry-After` (15 min by default). |
-| `Schema-validation: missing table/column ...` at start-up | The database schema differs from what the entities expect (for example edited by hand or migrations not applied). Compare with [docs/database.md](docs/database.md). |
-| Flyway `Migrations have failed validation` (checksum mismatch) | An already applied migration file was edited. Never edit applied migrations; add a new `V<n>__...sql` instead. |
-| Reset / verification e-mails never arrive | `MAIL_HOST` is not set (nothing is sent) or the SMTP settings are wrong; failures are logged as warnings without the link. |
-
-## Future improvements
-
-Not implemented; listed so they are not mistaken for features:
-
-- A live SMTP integration test (e-mail is currently tested with a mocked sender) and HTML e-mail templates.
-- Throttling shared across instances (for example a database- or Redis-backed counter).
-- Server-side pagination and filtering of transactions.
-- Per-user categories and budgets.
-- Manual screen-reader testing (automated axe-core checks run in `e2e/`).
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). Notable changes are listed in [CHANGELOG.md](CHANGELOG.md).
+Desenvolvido por [Maria Brito](https://mariabdev.netlify.app/)
