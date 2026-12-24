@@ -226,4 +226,4 @@ Nenhuma licença foi definida ainda. Todos os direitos são reservados.
 
 ---
 
-Desenvolvido por [Maria Brito](https://mariabdev.netlify.app/)
+Desenvolvido por [Maria Brito](https://dudabrito.netlify.app/)

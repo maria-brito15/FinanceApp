@@ -255,4 +255,4 @@ No license has been chosen yet. All rights are reserved.
 
 ---
 
-Developed by [Maria Brito](https://mariabdev.netlify.app/)
+Developed by [Maria Brito](https://dudabrito.netlify.app/)
