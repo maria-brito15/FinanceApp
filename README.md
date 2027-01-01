@@ -226,6 +226,6 @@ Nenhuma licença foi definida ainda. Todos os direitos são reservados.
 
 ---
 
-Desenvolvido por [Maria Brito](https://dudabrito.netlify.app/)
+Desenvolvido por [Duda P. Brito](https://dudabrito.netlify.app/)
 
 Se este projeto te ajudou, [me paga um café no Ko-fi](https://ko-fi.com/dudapbrt) ☕

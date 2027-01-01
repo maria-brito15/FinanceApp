@@ -255,6 +255,6 @@ No license has been chosen yet. All rights are reserved.
 
 ---
 
-Developed by [Maria Brito](https://dudabrito.netlify.app/)
+Developed by [Duda P. Brito](https://dudabrito.netlify.app/)
 
 If this project helped you, [buy me a coffee on Ko-fi](https://ko-fi.com/dudapbrt) ☕
